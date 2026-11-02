@@ -1,0 +1,84 @@
+
+# =============================
+# Secrets and environment
+# =============================
+.env
+.env.*
+!.env.example
+
+# =============================
+# Python
+# =============================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+build/
+dist/
+
+# =============================
+# Virtual environments
+# =============================
+.venv/
+venv/
+env/
+
+# =============================
+# Databases and user data
+# =============================
+data/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+
+# =============================
+# Tests and coverage
+# =============================
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.mypy_cache/
+.ruff_cache/
+
+# =============================
+# IDE
+# =============================
+.idea/
+.vscode/
+*.iml
+
+# =============================
+# macOS
+# =============================
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# =============================
+# Logs and temporary files
+# =============================
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+*.bak
+*.swp
+*.swo
+
+# =============================
+# Backups and archives
+# =============================
+backups/
+*.zip
+*.tar
+*.tar.gz
