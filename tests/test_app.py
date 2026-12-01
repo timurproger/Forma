@@ -1,24 +1,28 @@
-import importlib
-import os
-import tempfile
 from pathlib import Path
 
+import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
 
-
-def client_for_db(tmp_path):
-    os.environ["DATABASE_PATH"] = str(tmp_path / "forma.sqlite3")
-    os.environ["APP_PASSWORD"] = "123-good-password-abc"
-    os.environ["APP_SECRET"] = "some-randomly-generated-long-secret-for-tests"
-    os.environ["PUBLIC_URL"] = "https://train.example.com"
-    import app
-    importlib.reload(app)
-    return app, TestClient(app.app, base_url="https://train.example.com")
+from backend.app.services.calendar import fold_line, ics_text_escape
+from backend.main import app
 
 
-def test_full_training_calendar_flow(tmp_path):
-    mod, test_client = client_for_db(tmp_path)
-    with test_client as c:
+@pytest.fixture
+def test_client(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'forma.sqlite3'}")
+    monkeypatch.setenv("APP_PASSWORD", "123-good-password-abc")
+    monkeypatch.setenv("APP_SECRET", "some-randomly-generated-long-secret-for-tests")
+    monkeypatch.setenv("PUBLIC_URL", "https://train.example.com")
+    migrations = Config(str(Path(__file__).resolve().parents[1] / "backend" / "alembic.ini"))
+    command.upgrade(migrations, "head")
+    return TestClient(app, base_url="https://train.example.com"), migrations
+
+
+def test_full_training_calendar_flow(test_client):
+    tc, _ = test_client
+    with tc as c:
         assert c.get("/api/me").json() == {"authenticated": False}
         assert c.get("/api/programs").status_code == 401
         assert c.post("/api/login", json={"password": "bad"}).status_code == 401
@@ -57,8 +61,8 @@ def test_full_training_calendar_flow(tmp_path):
         assert c.get("/api/programs").status_code == 401
 
 
-def test_input_validation_and_security(tmp_path):
-    mod, tc=client_for_db(tmp_path)
+def test_input_validation_and_security(test_client):
+    tc, _ = test_client
     with tc as c:
         c.post("/api/login",json={"password":"123-good-password-abc"})
         data={"name":"test","location":"gym","color":"#DEADBEEF","exercises":[{"name":"push-up","sets":[{"reps":0,"weight":-5}]}]}
@@ -70,17 +74,16 @@ def test_input_validation_and_security(tmp_path):
         assert c.get("/health").json()=={"status":"ok"}
 
 
-def test_unicode_ical_escape(tmp_path):
-    mod,tc=client_for_db(tmp_path)
-    assert mod.ics_text_escape('Привет, мир; 1\\2\nтест')=='Привет\\, мир\\; 1\\\\2\\nтест'
+def test_unicode_ical_escape():
+    assert ics_text_escape('Привет, мир; 1\\2\nтест')=='Привет\\, мир\\; 1\\\\2\\nтест'
     line='SUMMARY:'+('Привет' * 100)
-    folded=mod.fold_line(line)
+    folded=fold_line(line)
     assert all(len(part.encode('utf-8'))<=75 for part in folded.split('\r\n'))
 
 
-def test_weekly_repeat_preserves_local_clock_across_dst(tmp_path):
-    mod, test_client = client_for_db(tmp_path)
-    with test_client as c:
+def test_weekly_repeat_preserves_local_clock_across_dst(test_client):
+    tc, _ = test_client
+    with tc as c:
         c.post("/api/login", json={"password": "123-good-password-abc"})
         program = {"name": "Верх", "location": "gym", "color": "#ABF579", "exercises": [{"name": "Жим", "sets": [{"reps": 10, "weight": 40, "rest": 90}]}]}
         pid = c.post("/api/programs", json=program).json()["id"]
@@ -96,8 +99,8 @@ def test_weekly_repeat_preserves_local_clock_across_dst(tmp_path):
         assert updated["duration_minutes"] == 75 and updated["start_utc"] == "2027-03-21T15:00:00Z"
 
 
-def test_completed_workout_can_be_added_directly(tmp_path):
-    _, tc = client_for_db(tmp_path)
+def test_completed_workout_can_be_added_directly(test_client):
+    tc, _ = test_client
     with tc as c:
         assert c.post('/api/login', json={'password':'123-good-password-abc'}).status_code == 200
         program = {'name':'Верх дома', 'location':'home', 'color':'#ABF579',
@@ -119,17 +122,18 @@ def test_completed_workout_can_be_added_directly(tmp_path):
         assert len(c.get('/api/sessions').json()) == 1
 
 
-def test_upgrade_keeps_existing_sqlite_data(tmp_path):
-    mod, tc = client_for_db(tmp_path)
+def test_restart_and_repeated_upgrade_keep_data(test_client):
+    tc, migrations = test_client
     with tc as c:
         c.post('/api/login', json={'password':'123-good-password-abc'})
         prog = {'name':'Ноги','location':'gym','color':'#ABF579',
                 'exercises':[{'name':'Приседания','sets':[{'reps':10,'weight':40,'rest':90}]}]}
         pid = c.post('/api/programs',json=prog).json()['id']
         sid = c.post('/api/sessions',json={'program_id':pid,'start_utc':'2026-11-02T08:00:00Z'}).json()['id']
-    # Simulate application restart/upgrade against the very same SQLite path.
-    mod.initialize()
+        calendar = c.get("/api/settings").json()["ics_url"]
+    command.upgrade(migrations, "head")
     with tc as c:
         c.post('/api/login', json={'password':'123-good-password-abc'})
         assert c.get('/api/programs').json()[0]['id'] == pid
         assert c.get('/api/sessions').json()[0]['id'] == sid
+        assert c.get("/api/settings").json()["ics_url"] == calendar

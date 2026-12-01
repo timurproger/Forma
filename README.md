@@ -4,19 +4,21 @@
 
 # FORMA — личный трекер тренировок для iPhone и компьютера
 
-Собственное web-приложение: программы с подходами и рабочими весами, отдельный календарь, журнал выполненных тренировок, прогресс и **автоматически обновляемая подписка Apple Calendar**. Русский интерфейс, адаптивный дизайн, PWA. **Без облачных сервисов и платных подписок**: хранилище SQLite на вашем сервере.
+Собственное web-приложение: программы с подходами и рабочими весами, отдельный календарь, журнал выполненных тренировок, прогресс и **автоматически обновляемая подписка Apple Calendar**. Русский интерфейс, адаптивный дизайн, PWA. **Без облачных сервисов и платных подписок**: хранилище PostgreSQL на вашем сервере.
 
 ## Быстрый запуск в Docker
 
 ```bash
 cp .env.example .env
 python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
-# Измените в .env APP_PASSWORD, APP_SECRET, PUBLIC_URL
+# Задайте в .env APP_PASSWORD, APP_SECRET и POSTGRES_PASSWORD
+# При необходимости измените PUBLIC_URL и FORMA_PORT
 # Для локального теста PUBLIC_URL=http://localhost:8089
 # Для телефона и календаря установите ваш внешний адрес, например https://train.oryvanta.xyz
 
-docker compose up -d --build
-curl http://127.0.0.1:8089/health
+docker compose config --quiet
+docker compose up -d --build --wait
+curl -fsS http://127.0.0.1:8089/health
 ```
 
 В браузере на сервере: **http://localhost:8089**. На удалённом сервере настройте HTTPS reverse proxy. Порт контейнера по умолчанию открыт **только на 127.0.0.1:8089**, напрямую извне недоступен.
@@ -52,19 +54,28 @@ server {
 
 **Подписной iCalendar (`.ics`) автоматически подтягивает обновления со стороны Apple**, когда календарь проверяет URL. Это **не моментальная** синхронизация и **не двусторонний обмен**: события доступны на iPhone **только для чтения**. Изменять расписание/результаты нужно на сайте. Для редактирования непосредственно в приложении Apple Calendar понадобилась бы более сложная реализация CalDAV или отдельного iOS-клиента. Ссылка `/api/calendar/<секрет>.ics` открывает календарь без основного пароля; храните её в секрете. В настройках можно сменить секретный токен.
 
-### Разработка без Docker
+### Переход с SQLite
 
-Нужен Python 3.11+.
+Если у вас уже есть тренировки в SQLite, выполните [перенос данных](UPGRADE_V2.md#переход-с-sqlite-на-postgresql) перед первым запуском интерфейса с новой базой.
+
+### Разработка API без Docker
+
+Нужны Python 3.11+ и отдельная локальная база PostgreSQL 15. Выполняйте команды из корня репозитория.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r backend/requirements.txt
 export APP_PASSWORD='your-long-password'
 export APP_SECRET="$(python3 -c 'import secrets;print(secrets.token_urlsafe(48))')"
 export PUBLIC_URL=http://localhost:8000
-uvicorn app:app --reload
+# Задайте POSTGRES_PASSWORD для локальной базы. При необходимости задайте
+# POSTGRES_HOST, POSTGRES_DB и POSTGRES_USER или DATABASE_URL (postgresql+asyncpg).
+alembic -c backend/alembic.ini upgrade head
+uvicorn backend.main:app --reload
 ```
+
+Локальный Uvicorn обслуживает API. Для UI, PWA и API по одному адресу используйте Compose.
 
 ### Тесты
 
@@ -75,9 +86,9 @@ pytest -q
 
 ### Архитектура
 
-- **Backend:** Python FastAPI, SQLite, проверки данных Pydantic.
-- **Frontend:** HTML/CSS/Vanilla JS (весь UI адаптивен).
-- **Данные:** Docker named volume `forma_data` → `/data/forma.sqlite3` (сделайте резервные копии!).
+- **Backend:** FastAPI, Pydantic и асинхронный SQLAlchemy 2.x через asyncpg.
+- **Frontend:** Nginx раздаёт HTML/CSS/Vanilla JS и проксирует API на том же origin.
+- **Данные:** PostgreSQL 15 в томе `postgres_data`. Compose запускает Alembic после готовности базы и запускает FastAPI после успешной миграции.
 - **Авторизация:** один аккаунт, пароль из `.env`, подписанная HttpOnly-cookie, таймаут 14 дней.
 - **Календарь:** динамический ICS с постоянными UID и временем UTC; ссылка каждого события возвращает на запись тренировки в приложении.
 - **PWA:** иконки, манифест, кеширование оболочки; для получения данных необходимо соединение с сервером.
