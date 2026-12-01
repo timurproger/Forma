@@ -1,135 +1,108 @@
-import importlib
-import os
-import tempfile
-from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
+import pytest
 from fastapi.testclient import TestClient
 
 
-def client_for_db(tmp_path):
-    os.environ["DATABASE_PATH"] = str(tmp_path / "forma.sqlite3")
-    os.environ["APP_PASSWORD"] = "123-good-password-abc"
-    os.environ["APP_SECRET"] = "some-randomly-generated-long-secret-for-tests"
-    os.environ["PUBLIC_URL"] = "https://train.example.com"
-    import app
-    importlib.reload(app)
-    return app, TestClient(app.app, base_url="https://train.example.com")
+@pytest.fixture
+def app(monkeypatch):
+    monkeypatch.setenv("DB_PASS", "unused-test-password")
+    monkeypatch.setenv("JWT_SECRET_KEY", "disposable-backend-test-key-32-bytes")
+    monkeypatch.setenv("PUBLIC_URL", "http://127.0.0.1:8000")
+    monkeypatch.delenv("APP_SECRET", raising=False)
+    monkeypatch.delenv("APP_PASSWORD", raising=False)
+
+    from backend.main import app
+
+    return app
 
 
-def test_full_training_calendar_flow(tmp_path):
-    mod, test_client = client_for_db(tmp_path)
-    with test_client as c:
-        assert c.get("/api/me").json() == {"authenticated": False}
-        assert c.get("/api/programs").status_code == 401
-        assert c.post("/api/login", json={"password": "bad"}).status_code == 401
-        assert c.post("/api/login", json={"password": "123-good-password-abc"}).status_code == 200
-        program = {"name": "Дом — всё тело", "description": "Домашняя силовая", "location": "home", "color": "#ABF579", "exercises": [{"name": "Приседания", "sets": [{"reps": 12, "weight": 0, "rest": 60}, {"reps": 12, "weight": 8, "rest": 60}]}]}
-        pid = c.post("/api/programs", json=program).json()["id"]
-        programs = c.get("/api/programs").json()
-        assert programs[0]["exercises"][0]["sets"][1]["weight"] == 8
-        sid = c.post("/api/sessions", json={"program_id": pid, "start_utc": "2026-11-14T12:00:00Z", "duration_minutes": 90, "notes": "Вечер"}).json()["id"]
-        session = c.get("/api/sessions").json()[0]
-        assert session["id"] == sid
-        assert session["logs"][0]["sets"][1]["reps"] == 12
-        assert session["snapshot"]["location"] == "home"
-        cfg = c.get("/api/settings").json()
-        assert cfg["ics_url"].startswith("https://train.example.com/api/calendar/")
-        feed = c.get(cfg["ics_url"].replace("https://train.example.com", ""))
-        assert feed.status_code == 200
-        assert "BEGIN:VEVENT" in feed.text
-        assert "DTSTART:20261114T120000Z" in feed.text
-        assert f"URL:https://train.example.com/?session={sid}" in feed.text
-        assert "Дом — всё тело" in feed.text
-        assert "\r\n" in feed.content.decode()
-        assert all(len(x.encode("utf-8")) <= 75 for x in feed.content.decode().split('\r\n') if x)
-        assert c.put(f"/api/sessions/{sid}",json={"status": "completed", "notes":"Всё отлично", "logs":[{"name":"Приседания","sets":[{"reps":14,"weight":0},{"reps":12,"weight":10}]}]}).status_code == 200
-        updated = c.get("/api/sessions").json()[0]
-        assert updated["status"] == "completed" and updated["logs"][0]["sets"][1]["weight"] == 10
-        assert "✓" in c.get(cfg["ics_url"].replace("https://train.example.com", "")).text
-        # Existing planned sessions persist even if the underlying template was deleted.
-        assert c.delete(f"/api/programs/{pid}").status_code == 200
-        assert c.get("/api/sessions").json()[0]["title"] == "Дом — всё тело"
-        assert c.post("/api/calendar/rotate").status_code == 200
-        assert c.get(cfg["ics_url"].replace("https://train.example.com", "")).status_code == 404
-        assert c.delete(f"/api/sessions/{sid}").status_code == 200
-        assert c.get("/api/sessions").json() == []
-        assert c.post("/api/logout").status_code == 200
-        assert c.get("/api/programs").status_code == 401
+def test_lifespan_and_routes(app, monkeypatch):
+    from backend import main
+    from backend.app.db.database import engine, new_session
+
+    dispose = AsyncMock(wraps=engine.dispose)
+    monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=dispose))
+
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        assert app.state.sessions is new_session
+        response = client.get("/health")
+        assert response.status_code == 200
+        assert response.json() == {"status": "ok"}
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert response.headers["X-Frame-Options"] == "DENY"
+
+        paths = client.get("/openapi.json").json()["paths"]
+        required_routes = {
+            "/health": {"get"},
+            "/api/v1/auth/register": {"post"},
+            "/api/v1/auth/login": {"post"},
+            "/api/v1/auth/refresh": {"post"},
+            "/api/v1/users/me": {"get", "patch"},
+            "/api/v1/users/{user_id}": {"get"},
+            "/api/v1/exercises/": {"get", "post"},
+            "/api/v1/exercises/{exercise_id}": {"get", "patch", "delete"},
+        }
+        for path, methods in required_routes.items():
+            assert path in paths
+            assert methods <= paths[path].keys(), path
+
+        for path in ("/", "/static/app.js", "/manifest.webmanifest", "/sw.js"):
+            assert client.get(path).status_code == 404
+        legacy_routes = {
+            "/api/login": {"post"},
+            "/api/logout": {"post"},
+            "/api/me": {"get"},
+            "/api/programs": {"get", "post"},
+            "/api/programs/1": {"put", "delete"},
+            "/api/sessions": {"get", "post"},
+            "/api/sessions/1": {"put", "delete"},
+            "/api/settings": {"get"},
+            "/api/calendar/rotate": {"post"},
+            "/api/calendar/old.ics": {"get"},
+        }
+        for path, methods in legacy_routes.items():
+            for method in methods:
+                assert client.request(method, path).status_code == 404, (
+                    method,
+                    path,
+                )
+
+    dispose.assert_awaited_once()
 
 
-def test_input_validation_and_security(tmp_path):
-    mod, tc=client_for_db(tmp_path)
-    with tc as c:
-        c.post("/api/login",json={"password":"123-good-password-abc"})
-        data={"name":"test","location":"gym","color":"#DEADBEEF","exercises":[{"name":"push-up","sets":[{"reps":0,"weight":-5}]}]}
-        assert c.post("/api/programs",json=data).status_code==422
-        assert c.post("/api/sessions",json={"program_id":999,"start_utc":"2026-11-14T09:00:00Z","duration_minutes":60}).status_code==404
-        assert c.get("/api/calendar/wrong.ics").status_code==404
-        assert c.post("/api/calendar/rotate",headers={"Origin":"https://evil.example"}).status_code==403
-        assert c.get("/api/not-a-real-route").status_code==404
-        assert c.get("/health").json()=={"status":"ok"}
+def test_cors_preflight_for_bearer_requests(app):
+    from backend.app.core.config import settings
+
+    origin = settings.CORS_ORIGINS[0]
+    with TestClient(app) as client:
+        response = client.options(
+            "/api/v1/users/me",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "PATCH",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+        assert response.status_code == 200
+        assert response.headers["Access-Control-Allow-Origin"] == origin
+        response = client.get("/health", headers={"Origin": origin})
+        assert response.headers["Access-Control-Allow-Origin"] == origin
 
 
-def test_unicode_ical_escape(tmp_path):
-    mod,tc=client_for_db(tmp_path)
-    assert mod.ics_text_escape('Привет, мир; 1\\2\nтест')=='Привет\\, мир\\; 1\\\\2\\nтест'
-    line='SUMMARY:'+('Привет' * 100)
-    folded=mod.fold_line(line)
-    assert all(len(part.encode('utf-8'))<=75 for part in folded.split('\r\n'))
+def test_swagger_requires_debug_and_loopback(app, monkeypatch):
+    from backend.app.core.config import settings
 
-
-def test_weekly_repeat_preserves_local_clock_across_dst(tmp_path):
-    mod, test_client = client_for_db(tmp_path)
-    with test_client as c:
-        c.post("/api/login", json={"password": "123-good-password-abc"})
-        program = {"name": "Верх", "location": "gym", "color": "#ABF579", "exercises": [{"name": "Жим", "sets": [{"reps": 10, "weight": 40, "rest": 90}]}]}
-        pid = c.post("/api/programs", json=program).json()["id"]
-        r = c.post("/api/sessions", json={"program_id": pid, "start_utc": "2027-03-21T17:00:00Z", "duration_minutes": 60, "timezone_name": "Europe/Berlin", "repeat_weeks": 3})
-        assert r.status_code == 201
-        assert r.json()["count"] == 3
-        rows = c.get("/api/sessions").json()
-        assert [r["start_utc"] for r in rows] == ["2027-03-21T17:00:00Z", "2027-03-28T16:00:00Z", "2027-04-04T16:00:00Z"]
-        first = rows[0]
-        update = c.put(f"/api/sessions/{first['id']}", json={"status": "planned", "notes": "Перенёс занятие", "logs": first["logs"], "start_utc": "2027-03-21T15:00:00Z", "duration_minutes": 75})
-        assert update.status_code == 200
-        updated = c.get("/api/sessions").json()[0]
-        assert updated["duration_minutes"] == 75 and updated["start_utc"] == "2027-03-21T15:00:00Z"
-
-
-def test_completed_workout_can_be_added_directly(tmp_path):
-    _, tc = client_for_db(tmp_path)
-    with tc as c:
-        assert c.post('/api/login', json={'password':'123-good-password-abc'}).status_code == 200
-        program = {'name':'Верх дома', 'location':'home', 'color':'#ABF579',
-                   'exercises':[{'name':'Отжимания','sets':[{'reps':15,'weight':0,'rest':60}]}]}
-        pid = c.post('/api/programs', json=program).json()['id']
-        data = {'program_id': pid, 'start_utc':'2026-11-02T10:00:00Z',
-                'status': 'completed', 'duration_minutes':50, 'repeat_weeks':1}
-        res = c.post('/api/sessions',json=data)
-        assert res.status_code == 201, res.text
-        record = c.get('/api/sessions').json()[0]
-        assert record['status'] == 'completed'
-        assert record['logs'][0]['sets'][0]['reps'] == 15
-        assert record['program_id'] == pid
-        cfg = c.get('/api/settings').json()
-        feed = c.get(cfg['ics_url'].replace('https://train.example.com',''))
-        assert '✓' in feed.text
-        assert 'Верх дома' in feed.text
-        assert c.post('/api/sessions', json={**data,'repeat_weeks':4}).status_code == 422
-        assert len(c.get('/api/sessions').json()) == 1
-
-
-def test_upgrade_keeps_existing_sqlite_data(tmp_path):
-    mod, tc = client_for_db(tmp_path)
-    with tc as c:
-        c.post('/api/login', json={'password':'123-good-password-abc'})
-        prog = {'name':'Ноги','location':'gym','color':'#ABF579',
-                'exercises':[{'name':'Приседания','sets':[{'reps':10,'weight':40,'rest':90}]}]}
-        pid = c.post('/api/programs',json=prog).json()['id']
-        sid = c.post('/api/sessions',json={'program_id':pid,'start_utc':'2026-11-02T08:00:00Z'}).json()['id']
-    # Simulate application restart/upgrade against the very same SQLite path.
-    mod.initialize()
-    with tc as c:
-        c.post('/api/login', json={'password':'123-good-password-abc'})
-        assert c.get('/api/programs').json()[0]['id'] == pid
-        assert c.get('/api/sessions').json()[0]['id'] == sid
+    local_client = TestClient(
+        app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)
+    )
+    remote_client = TestClient(
+        app, base_url="http://127.0.0.1:8000", client=("192.0.2.10", 50000)
+    )
+    with local_client as client:
+        monkeypatch.setattr(settings, "DEBUG", False)
+        assert client.get("/docs").status_code == 404
+        monkeypatch.setattr(settings, "DEBUG", True)
+        assert "Swagger UI" in client.get("/docs").text
+        assert remote_client.get("/docs").status_code == 404
