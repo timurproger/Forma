@@ -43,6 +43,15 @@ def test_lifespan_and_routes(app, monkeypatch):
             "/api/v1/users/{user_id}": {"get"},
             "/api/v1/exercises/": {"get", "post"},
             "/api/v1/exercises/{exercise_id}": {"get", "patch", "delete"},
+            "/api/v1/workouts/": {"get", "post"},
+            "/api/v1/workouts/{workout_id}": {"get", "patch", "delete"},
+            "/api/v1/workouts/{workout_id}/complete": {"post"},
+            "/api/v1/workouts/{workout_id}/exercises/": {"get", "post"},
+            "/api/v1/workouts/{workout_id}/exercises/{item_id}": {"patch", "delete"},
+            "/api/v1/workouts/{workout_id}/exercises/{item_id}/sets/": {"get", "post"},
+            "/api/v1/workouts/{workout_id}/exercises/{item_id}/sets/{set_id}": {
+                "patch", "delete"
+            },
         }
         for path, methods in required_routes.items():
             assert path in paths
