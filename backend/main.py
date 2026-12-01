@@ -1,40 +1,89 @@
-
 import os
 from contextlib import asynccontextmanager
+from ipaddress import ip_address
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import JSONResponse
 
-from backend.app.api.routes import router
-from backend.app.db.session import create_engine, session_factory
+from backend.app.api.router import main_router
+from backend.app.core.config import settings
+from backend.app.db.database import engine, new_session
+
+
+async def startup_tasks(app: FastAPI):
+    app.state.public_url = os.environ.get("PUBLIC_URL", "http://localhost:8000").rstrip(
+        "/"
+    )
+    app.state.sessions = new_session
+
+
+async def shutdown_tasks():
+    await engine.dispose()
 
 
 @asynccontextmanager
-async def lifespan(app):
-    app.state.password = os.environ.get("APP_PASSWORD", "")
-    app.state.secret = os.environ.get("APP_SECRET", "")
-    if not app.state.password or len(app.state.secret) < 24:
-        raise RuntimeError("Configure APP_PASSWORD and APP_SECRET (>=24 characters) in .env")
-    app.state.public_url = os.environ.get("PUBLIC_URL", "http://localhost:8000").rstrip("/")
-    app.state.login_failures = {}
-    engine = create_engine()
-    app.state.sessions = session_factory(engine)
+async def lifespan(app: FastAPI):
     try:
+        await startup_tasks(app)
         yield
     finally:
-        await engine.dispose()
+        await shutdown_tasks()
 
 
 app = FastAPI(title="Forma Workout", docs_url=None, redoc_url=None, lifespan=lifespan)
-app.include_router(router)
+
+
+@app.get("/docs", include_in_schema=False)
+async def local_docs(request: Request):
+    local_hosts = {"localhost", "127.0.0.1", "::1"}
+    if (
+        not settings.DEBUG
+        or urlsplit(request.app.state.public_url).hostname not in local_hosts
+        or request.url.hostname not in local_hosts
+        or request.client is None
+        or not is_loopback(request.client.host)
+    ):
+        raise HTTPException(404, "Not Found")
+    return get_swagger_ui_html(
+        openapi_url=request.app.openapi_url,
+        title=f"{request.app.title} - Swagger UI",
+    )
+
+
+def is_loopback(host: str) -> bool:
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
+app.include_router(main_router)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_methods=["GET", "POST", "PATCH"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 
 
 @app.middleware("http")
 async def protect_origin(request: Request, call_next):
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         origin = request.headers.get("origin")
-        allowed = {request.app.state.public_url, str(request.base_url).rstrip("/")}
-        if origin and origin.rstrip("/") not in allowed:
+        allowed = {
+            request.app.state.public_url,
+            str(request.base_url).rstrip("/"),
+            *settings.CORS_ORIGINS,
+        }
+        if origin and "*" not in allowed and origin.rstrip("/") not in allowed:
             return JSONResponse({"detail": "Недопустимый Origin"}, status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"

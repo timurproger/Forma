@@ -4,3 +4,7 @@ pydantic>=2.8,<3
 SQLAlchemy[asyncio]>=2.0,<2.1
 asyncpg>=0.29,<1
 alembic>=1.16,<2
+pydantic-settings>=2,<3
+email-validator>=2,<3
+pwdlib[argon2]>=0.2,<1
+authx>=1.5,<2

@@ -1,12 +1,12 @@
-
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
-# Путь к директории backend/
 BACKEND_DIR = Path(__file__).resolve().parents[2]
+
 
 class Settings(BaseSettings):
     # Application
@@ -22,9 +22,10 @@ class Settings(BaseSettings):
     DB_NAME: str = "forma"
 
     # JWT
-    JWT_SECRET_KEY: str
+    JWT_SECRET_KEY: str = Field(min_length=1)
     JWT_ALGORITHM: str = "HS256"
-    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30, gt=0)
+    JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, gt=0)
 
     # Frontend
     CORS_ORIGINS: list[str] = [
@@ -50,8 +51,10 @@ class Settings(BaseSettings):
         case_sensitive=True,
     )
 
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
 
 settings = get_settings()

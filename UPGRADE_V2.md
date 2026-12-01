@@ -1,22 +1,6 @@
 # FORMA 2.0 — обновление без потери тренировок
 
-## Переход с SQLite на PostgreSQL
-
-1. Остановите прежний сервис и сохраните согласованную резервную копию SQLite. Для Docker используйте процедуру создания архива ниже и распакуйте архив в локальный каталог. Сохраните исходный том `forma_data` для отката.
-2. Добавьте в `.env` настройки PostgreSQL из `.env.example`. Сохраните прежние `APP_PASSWORD`, `APP_SECRET` и `PUBLIC_URL`, чтобы клиенты продолжили использовать тот же адрес и сессии.
-3. Поднимите базу и выполните импорт до запуска интерфейса. Укажите абсолютный путь к каталогу с копией `forma.sqlite3`. Каталог и файл должны быть доступны на чтение пользователю контейнера.
-
-   ```bash
-   docker compose build migrate
-   docker compose up -d --wait postgres
-   docker compose run --rm migrate
-   docker compose run --rm -v /absolute/path/to/backup:/backup:ro migrate \
-     python -m backend.app.services.import_sqlite /backup/forma.sqlite3
-   docker compose up -d --build --wait
-   curl -fsS http://127.0.0.1:8089/health
-   ```
-
-Импорт выполняется одной транзакцией в пустую базу. Он сохраняет идентификаторы программ и тренировок, историю и токен существующей iCalendar-подписки. После запуска проверьте историю и прежний адрес подписки.
+Текущий JWT API работает с PostgreSQL. Резервные копии старой SQLite-базы относятся к архивным версиям Forma.
 
 ## Архивная инструкция для обновления v1 до v2 на SQLite
 
