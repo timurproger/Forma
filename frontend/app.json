@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "Forma",
+    "slug": "forma",
+    "version": "1.0.0",
+    "scheme": "forma",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "platforms": ["ios", "android", "web"],
+    "ios": { "bundleIdentifier": "xyz.oryvanta.forma", "supportsTablet": true },
+    "android": { "package": "xyz.oryvanta.forma" },
+    "web": { "bundler": "metro", "output": "static", "favicon": "./assets/favicon.png" },
+    "plugins": ["expo-router", "expo-secure-store"]
+  }
+}
