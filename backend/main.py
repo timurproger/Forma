@@ -1,4 +1,5 @@
 import os
+import re
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from urllib.parse import urlsplit
@@ -65,10 +66,16 @@ async def health():
     return {"status": "ok"}
 
 
+cors_origins = [origin for origin in settings.CORS_ORIGINS if origin != "*"]
+local_origin_pattern = (
+    r"https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?" if settings.DEBUG else None
+)
+
 app.include_router(main_router)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
+    allow_origins=cors_origins,
+    allow_origin_regex=local_origin_pattern,
     allow_methods=["GET", "POST", "PATCH"],
     allow_headers=["Authorization", "Content-Type"],
 )
@@ -81,10 +88,14 @@ async def protect_origin(request: Request, call_next):
         allowed = {
             request.app.state.public_url,
             str(request.base_url).rstrip("/"),
-            *settings.CORS_ORIGINS,
+            *cors_origins,
         }
-        if origin and "*" not in allowed and origin.rstrip("/") not in allowed:
-            return JSONResponse({"detail": "Недопустимый Origin"}, status_code=403)
+        if origin:
+            is_local = local_origin_pattern and re.fullmatch(
+                local_origin_pattern, origin
+            )
+            if origin not in allowed and not is_local:
+                return JSONResponse({"detail": "Недопустимый Origin"}, status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
