@@ -1,3 +1,4 @@
+from runpy import run_path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -43,6 +44,15 @@ def test_lifespan_and_routes(app, monkeypatch):
             "/api/v1/users/{user_id}": {"get"},
             "/api/v1/exercises/": {"get", "post"},
             "/api/v1/exercises/{exercise_id}": {"get", "patch", "delete"},
+            "/api/v1/workouts/": {"get", "post"},
+            "/api/v1/workouts/{workout_id}": {"get", "patch", "delete"},
+            "/api/v1/workouts/{workout_id}/complete": {"post"},
+            "/api/v1/workouts/{workout_id}/exercises/": {"get", "post"},
+            "/api/v1/workouts/{workout_id}/exercises/{item_id}": {"patch", "delete"},
+            "/api/v1/workouts/{workout_id}/exercises/{item_id}/sets/": {"get", "post"},
+            "/api/v1/workouts/{workout_id}/exercises/{item_id}/sets/{set_id}": {
+                "patch", "delete"
+            },
         }
         for path, methods in required_routes.items():
             assert path in paths
@@ -89,6 +99,50 @@ def test_cors_preflight_for_bearer_requests(app):
         assert response.headers["Access-Control-Allow-Origin"] == origin
         response = client.get("/health", headers={"Origin": origin})
         assert response.headers["Access-Control-Allow-Origin"] == origin
+
+
+@pytest.mark.parametrize(
+    ("debug", "origin", "allowed"),
+    [
+        (True, "http://localhost:8084", True),
+        (True, "http://127.0.0.1:49152", True),
+        (True, "http://localhost.example.com:8084", False),
+        (True, "http://192.168.1.10:8084", False),
+        (False, "http://localhost:8084", False),
+        (False, "http://127.0.0.1:49152", False),
+        (False, "https://app.example.com", True),
+        (False, "https://other.example.com", False),
+    ],
+)
+def test_registration_cors_follows_debug_and_allowlist(
+    app, monkeypatch, debug, origin, allowed
+):
+    from backend import main
+    from backend.app.core.config import settings
+
+    monkeypatch.setattr(settings, "DEBUG", debug)
+    monkeypatch.setattr(settings, "CORS_ORIGINS", ["https://app.example.com", "*"])
+    configured_app = run_path(main.__file__)["app"]
+
+    path = "/api/v1/auth/register"
+    with TestClient(configured_app, base_url="http://127.0.0.1:8000") as client:
+        preflight = client.options(
+            path,
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        response = client.post(path, headers={"Origin": origin}, json={})
+
+    assert preflight.status_code == (200 if allowed else 400)
+    # An allowed request reaches request validation without touching the database.
+    assert response.status_code == (422 if allowed else 403)
+    for result in (preflight, response):
+        assert result.headers.get("Access-Control-Allow-Origin") == (
+            origin if allowed else None
+        )
 
 
 def test_swagger_requires_debug_and_loopback(app, monkeypatch):
