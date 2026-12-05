@@ -34,7 +34,12 @@ async def test_exercises_catalog_and_roles(client, register_and_login, create_ex
     response = await client.post(EXERCISES, headers=trainer, json=payload)
     assert response.status_code == 409
     response = await client.post(EXERCISES, headers=student, json=payload)
-    assert response.status_code == 403
+    assert response.status_code == 409
+    custom = await client.post(
+        EXERCISES, headers=student, json={**payload, "name": f"Custom {uuid4().hex}"}
+    )
+    assert custom.status_code == 201
+    assert (await client.delete(path, headers=student)).status_code == 403
     response = await client.patch(path, headers=student, json={"muscle_group": "back"})
     assert response.status_code == 403
     response = await client.patch(path, headers=trainer, json={"name": " "})

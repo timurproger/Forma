@@ -249,7 +249,7 @@ async def test_missing_and_invalid_ids(exercise_context):
 
 
 @pytest.mark.asyncio
-async def test_requires_authentication_and_trainer_for_writes(
+async def test_authenticated_students_can_create_but_cannot_update_or_delete(
     exercise_context,
 ):
     client, _, student, _ = exercise_context
@@ -259,8 +259,13 @@ async def test_requires_authentication_and_trainer_for_writes(
 
     assert (await client.get(COLLECTION)).status_code == 401
     assert (await client.get(path)).status_code == 401
+    payload = {**EXERCISE, "name": "Student exercise", "measurement_type": "time"}
+    assert (await client.post(COLLECTION, json=payload)).status_code == 401
+    created = await client.post(COLLECTION, headers=student, json=payload)
+    assert created.status_code == 201
+    assert created.json()["measurement_type"] == "time"
+    assert (await client.post(COLLECTION, headers=student, json=payload)).status_code == 409
     for method, url, kwargs in [
-        ("POST", COLLECTION, {"json": EXERCISE}),
         ("PATCH", path, {"json": EXERCISE}),
         ("DELETE", path, {}),
     ]:

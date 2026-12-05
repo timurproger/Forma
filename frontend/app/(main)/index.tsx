@@ -1,3 +1,5 @@
+import { useCallback } from 'react';
+import Svg, { Circle } from 'react-native-svg';
 import { useViewportWidth } from '../../src/theme/useViewportWidth';
 import { StyleSheet, View } from 'react-native';
 import { Button } from '../../src/components/Button';
@@ -11,14 +13,12 @@ import { Typography } from '../../src/components/Typography';
 import { useLocalDate } from '../../src/components/useLocalDate';
 import { useTheme } from '../../src/theme/ThemeProvider';
 import { layout, spacing } from '../../src/theme/tokens';
+import { completionSummary, weeklyGoal as goal } from '../../src/workouts/data';
+import { useResource, useWorkoutApi } from '../../src/workouts/hooks';
+import { newWorkoutLink, ResourceStatus, WorkoutRow } from '../../src/workouts/ui';
 
-const goal = 4;
 const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
-const stats: { label: string; value: string; foot: string; icon: IconName }[] = [
-  { label: 'За эту неделю', value: '0', foot: 'Цель — 4 тренировки', icon: 'check' },
-  { label: 'Выполнение плана', value: '0%', foot: 'Текущая неделя', icon: 'chart' },
-  { label: 'Всего выполнено', value: '0', foot: 'За всё время', icon: 'dumbbell' },
-];
+const percent = (weekly: number) => Math.round(weekly / goal * 100);
 
 function weekLabel(date: Date) {
   const first = new Date(date);
@@ -28,13 +28,17 @@ function weekLabel(date: Date) {
   return `${shortDate.format(first)} — ${shortDate.format(last)}`;
 }
 
-function WeeklyGoal() {
+function WeeklyGoal({ weekly }: { weekly: number }) {
   const { colors } = useTheme();
   const width = useViewportWidth();
   const compact = width <= layout.compact;
   const narrow = width <= layout.stackedHero;
   const ringSize = compact ? 108 : 162;
   const date = useLocalDate();
+  const stroke = compact ? 10 : 15;
+  const r = (ringSize - stroke) / 2;
+  const circumference = 2 * Math.PI * r;
+  const center = ringSize / 2;
 
   return (
     <Card style={[styles.hero, compact && styles.compactHero, narrow && styles.narrowHero]}>
@@ -44,45 +48,56 @@ function WeeklyGoal() {
         <Typography variant="heading" accessibilityRole="header" style={compact ? styles.smallGoal : styles.goal}>
           План недели
         </Typography>
-        <Typography variant="caption" tone="muted">Осталось {goal} из {goal} тренировок. Продолжай!</Typography>
+        <Typography variant="caption" tone="muted">{weekly >= goal ? 'Цель недели выполнена!' : `Осталось тренировок: ${goal - weekly} из ${goal}`}</Typography>
         <View style={styles.marks} accessible={false}>
           {Array.from({ length: goal }, (_, index) => (
             <View key={index} style={[
               styles.mark,
               compact && styles.smallMark,
-              { borderColor: colors.line, backgroundColor: colors.panel2 },
+              { borderColor: colors.line, backgroundColor: index < weekly ? colors.accent : colors.panel2 },
             ]}>
-              <Icon name="dumbbell" color={colors.muted} size={16} />
+              <Icon name="dumbbell" color={index < weekly ? colors.accentText : colors.muted} size={16} />
             </View>
           ))}
         </View>
         <View style={[styles.actions, narrow && styles.narrowActions]}>
           <Button href="/calendar" icon="calendar" label="Запланировать" variant="primary" />
-          <Button href="/workouts" icon="check" label="Добавить выполненную" />
+          <Button href={newWorkoutLink()} icon="dumbbell" label="Создать тренировку" />
         </View>
       </View>
       <View
         accessible
-        accessibilityLabel={`Выполнено 0 из ${goal} тренировок`}
+        accessibilityLabel={`Выполнено ${weekly} из ${goal} тренировок`}
         style={[
           styles.ring,
           {
             width: ringSize, height: ringSize, borderRadius: ringSize / 2,
-            borderWidth: compact ? 10 : 15, borderColor: colors.line,
             backgroundColor: colors.panel,
           },
         ]}
       >
+        <Svg width={ringSize} height={ringSize} style={StyleSheet.absoluteFill} pointerEvents="none">
+          <Circle cx={center} cy={center} r={r} fill="none" stroke={colors.line} strokeWidth={stroke} />
+          {weekly > 0 && <Circle cx={center} cy={center} r={r} fill="none" stroke={colors.accent}
+            strokeWidth={stroke} strokeDasharray={circumference}
+            strokeDashoffset={circumference * (1 - Math.min(1, weekly / goal))}
+            rotation={-90} originX={center} originY={center} />}
+        </Svg>
         <Typography style={compact ? styles.smallRingCount : styles.ringCount}>
-          0<Typography tone="muted" style={styles.ringGoal}>/{goal}</Typography>
+          {weekly}<Typography tone="muted" style={styles.ringGoal}>/{goal}</Typography>
         </Typography>
-        <Typography variant="small" tone="muted">0% плана</Typography>
+        <Typography variant="small" tone="muted">{percent(weekly)}% плана</Typography>
       </View>
     </Card>
   );
 }
 
-function DashboardStats() {
+function DashboardStats({ weekly, total }: { weekly: number; total: number }) {
+  const stats: { label: string; value: string; foot: string; icon: IconName }[] = [
+    { label: 'За эту неделю', value: String(weekly), foot: 'Цель — 4 тренировки', icon: 'check' },
+    { label: 'Выполнение плана', value: `${percent(weekly)}%`, foot: 'Текущая неделя', icon: 'chart' },
+    { label: 'Всего выполнено', value: String(total), foot: 'За всё время', icon: 'dumbbell' },
+  ];
   const { colors } = useTheme();
   const width = useViewportWidth();
   const compact = width <= layout.compact;
@@ -104,39 +119,48 @@ function DashboardStats() {
 
 export default function HomeScreen() {
   const width = useViewportWidth();
-  const wide = width > layout.compact;
+  const wide = width >= layout.wide;
+  const api = useWorkoutApi();
+  const load = useCallback(async () => {
+    const now = new Date();
+    const [upcoming, completed] = await Promise.all([
+      api.upcoming(now.toISOString()), api.list({ status: 'completed' }),
+    ]);
+    return { upcoming, ...completionSummary(completed, now) };
+  }, [api]);
+  const { data, error, loading, reload } = useResource(load);
   return (
     <Screen>
       <Header title="Обзор" />
       <View style={styles.stack}>
-        <WeeklyGoal />
-        <DashboardStats />
-        <View style={[styles.stack, wide && styles.columns]}>
-          <View style={[styles.stack, wide && { flex: 1.65 }]}>
-            <Card style={styles.group}>
-              <View style={styles.cardHeader}>
-                <Typography accessibilityRole="header" variant="section" style={styles.cardTitle}>Ближайшие тренировки</Typography>
-                <Button href="/calendar" variant="quiet" label="Календарь" icon="arrow" />
-              </View>
-              <EmptyState title="Тренировок пока нет" message="Здесь появятся запланированные занятия." />
-            </Card>
-            <Card style={styles.group}>
-              <Typography accessibilityRole="header" variant="section">Последние выполненные</Typography>
-              <EmptyState title="Нет выполненных занятий" message="Здесь появятся результаты тренировок." />
-            </Card>
-          </View>
-          <View style={[styles.stack, wide && { flex: 1 }]}>
-            <Card style={styles.group}>
-              <Typography accessibilityRole="header" variant="section">Мои программы</Typography>
-              <EmptyState title="Программ ещё нет" message="Здесь появятся твои программы тренировок." />
-              <Button href="/workouts" label="Тренировки" icon="dumbbell" />
-            </Card>
-            <Card style={styles.group}>
-              <Typography accessibilityRole="header" variant="section">Последние 8 недель</Typography>
-              <EmptyState title="Пока нет данных" message="Здесь будет виден прогресс по недельной цели." />
-            </Card>
-          </View>
-        </View>
+        <ResourceStatus loading={loading && !data} error={error} reload={reload} />
+        {data && (
+          <>
+            <WeeklyGoal weekly={data.weekly} />
+            <DashboardStats weekly={data.weekly} total={data.total} />
+            <View style={[styles.stack, wide && styles.columns]}>
+              <Card style={[styles.group, wide && styles.column]}>
+                <View style={styles.cardHeader}>
+                  <Typography accessibilityRole="header" variant="section" style={styles.cardTitle}>
+                    Ближайшая тренировка
+                  </Typography>
+                  <Button href="/calendar" variant="quiet" label="Календарь" icon="arrow" />
+                </View>
+                {data.upcoming ? <WorkoutRow workout={data.upcoming} /> : (
+                  <EmptyState title="Нет предстоящих тренировок" message="Запланируй тренировку на удобное время." />
+                )}
+              </Card>
+              <Card style={[styles.group, wide && styles.column]}>
+                <Typography accessibilityRole="header" variant="section">Последние выполненные</Typography>
+                {data.recent.length === 0 && (
+                  <EmptyState title="Нет выполненных занятий" message="Здесь появятся результаты тренировок." />
+                )}
+                {data.recent.map(workout => <WorkoutRow key={workout.id} workout={workout}
+                  date={workout.completed_at ?? workout.scheduled_at} />)}
+              </Card>
+            </View>
+          </>
+        )}
       </View>
     </Screen>
   );
@@ -146,6 +170,7 @@ const styles = StyleSheet.create({
   stack: { gap: spacing.section, minWidth: 0 },
   columns: { flexDirection: 'row', alignItems: 'flex-start' },
   group: { gap: 15 },
+  column: { flex: 1 },
   hero: { flexDirection: 'row', paddingVertical: 30, paddingHorizontal: 34, gap: 22, alignItems: 'center', overflow: 'hidden' },
   compactHero: { padding: 19, paddingHorizontal: 19, paddingVertical: 19, alignItems: 'flex-start', gap: 11 },
   narrowHero: { flexDirection: 'column-reverse' },

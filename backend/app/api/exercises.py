@@ -55,7 +55,7 @@ async def get_exercise(exercise_id: UUID, session: Session):
     "/",
     response_model=ExerciseRead,
     status_code=201,
-    dependencies=[Depends(require_trainer)],
+    dependencies=[Depends(require_authenticated)],
 )
 async def create_exercise(data: ExerciseCreate, session: Session):
     return await ExerciseService.create(session, data)

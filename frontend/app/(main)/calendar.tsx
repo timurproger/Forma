@@ -1,5 +1,5 @@
 import { useViewportWidth } from '../../src/theme/useViewportWidth';
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
@@ -10,6 +10,9 @@ import { Typography } from '../../src/components/Typography';
 import { useLocalDate } from '../../src/components/useLocalDate';
 import { useTheme } from '../../src/theme/ThemeProvider';
 import { layout, radius, spacing } from '../../src/theme/tokens';
+import { localDay, monthFilters, workoutsByDay } from '../../src/workouts/data';
+import { useResource, useWorkoutApi } from '../../src/workouts/hooks';
+import { newWorkoutLink, ResourceStatus, WorkoutRow } from '../../src/workouts/ui';
 
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' });
@@ -31,6 +34,11 @@ function CalendarContent({ today }: { today: Date }) {
   const width = useViewportWidth();
   const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
   const [selected, setSelected] = useState(today);
+  const api = useWorkoutApi();
+  const load = useCallback(() => api.list(monthFilters(month)), [api, month]);
+  const { data, error, loading, reload } = useResource(load);
+  const days = useMemo(() => workoutsByDay(data ?? []), [data]);
+  const selectedWorkouts = days.get(localDay(selected)) ?? [];
   const compact = width <= layout.compact;
   const wide = width >= layout.wide;
   const leadingDays = (month.getDay() + 6) % 7;
@@ -64,13 +72,16 @@ function CalendarContent({ today }: { today: Date }) {
               {Array.from({ length: 7 }, (_, column) => {
                 const date = new Date(month.getFullYear(), month.getMonth(), row * 7 + column - leadingDays + 1);
                 const outside = date.getMonth() !== month.getMonth();
+                const entries = days.get(localDay(date)) ?? [];
+                const planned = entries.some(workout => workout.status === 'planned');
+                const completed = entries.some(workout => workout.status === 'completed');
                 const isToday = sameDay(date, today);
                 const isSelected = sameDay(date, selected);
                 return (
                   <Pressable
                     key={column}
                     accessibilityRole="button"
-                    accessibilityLabel={dayFormat.format(date)}
+                    accessibilityLabel={`${dayFormat.format(date)}${planned ? ', есть запланированные' : ''}${completed ? ', есть завершённые' : ''}`}
                     accessibilityState={{ selected: isSelected }}
                     onPress={() => {
                       setSelected(date);
@@ -91,16 +102,31 @@ function CalendarContent({ today }: { today: Date }) {
                         fontWeight: '700',
                       }}>{date.getDate()}</Typography>
                     </View>
+                    <View style={styles.dots}>
+                      {planned && <View style={[styles.dot, { backgroundColor: colors.muted }]} />}
+                      {completed && <View style={[styles.dot, { backgroundColor: colors.accent }]} />}
+                    </View>
                   </Pressable>
                 );
               })}
             </View>
           ))}
         </View>
+        <View style={styles.legend}>
+          <View style={[styles.dot, { backgroundColor: colors.muted }]} />
+          <Typography variant="small" tone="muted">Запланированы</Typography>
+          <View style={[styles.dot, { backgroundColor: colors.accent }]} />
+          <Typography variant="small" tone="muted">Завершены</Typography>
+        </View>
       </Card>
       <Card style={[styles.aside, wide && { width: 295 }]}>
         <Typography variant="section" accessibilityRole="header">{dayFormat.format(selected)}</Typography>
-        <EmptyState title="Нет тренировок на этот день" message="Здесь появятся запланированные занятия." />
+        <Button href={newWorkoutLink(localDay(selected))} label="Создать тренировку на этот день" variant="primary" />
+        <ResourceStatus loading={loading} error={error} reload={reload} />
+        {data && selectedWorkouts.length === 0 && !error && (
+          <EmptyState title="Нет тренировок на этот день" message="Выбери другую дату или запланируй тренировку." />
+        )}
+        {selectedWorkouts.map(workout => <WorkoutRow key={workout.id} workout={workout} />)}
       </Card>
     </View>
   );
@@ -119,5 +145,8 @@ const styles = StyleSheet.create({
   day: { flex: 1, minWidth: 0, minHeight: 108, borderRightWidth: 1, borderBottomWidth: 1, padding: 6 },
   compactDay: { minHeight: 66, padding: 3 },
   dayNumber: { width: 25, height: 25, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 10 },
+  dots: { flexDirection: 'row', gap: 4, paddingHorizontal: 3, marginTop: 4 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
   aside: { gap: 13 },
 });

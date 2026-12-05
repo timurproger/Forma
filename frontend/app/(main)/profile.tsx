@@ -69,6 +69,7 @@ function ProfileForm({ user, save, signOut }: {
         <View style={styles.actions}>
           <Button label={busy ? 'Сохраняем…' : 'Сохранить'} variant="primary"
             disabled={busy || !dirty} onPress={() => { void submit(); }} />
+          <Button href="/coach" label={user.role === 'trainer' ? 'Мои ученики' : 'Тренер'} />
           <Button label="Выйти из аккаунта" onPress={() => { void signOut(); }} />
         </View>
       </Card>

@@ -3,6 +3,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
 import { layout, radius } from '../theme/tokens';
+import { useAuth } from '../auth/AuthProvider';
 import type { MainPath } from '../types/navigation';
 import { Brand } from './Brand';
 import { Icon, type IconName } from './Icon';
@@ -20,8 +21,12 @@ const navigationRole = Platform.OS === 'web' ? 'navigation' : undefined;
 function NavigationLinks({ vertical = false }: { vertical?: boolean }) {
   const pathname = usePathname();
   const { colors } = useTheme();
-  return items.map(({ href, label, icon }) => {
-    const selected = pathname === href;
+  const auth = useAuth();
+  const coach = auth.status === 'authenticated' && auth.user.role === 'trainer' ? 'Мои ученики' : 'Тренер';
+  const links = vertical ? [...items, { href: '/coach', label: coach, icon: 'settings' } as const] : items;
+  return links.map(({ href, label, icon }) => {
+    const selected = pathname === href
+      || (href === '/workouts' && (pathname === '/workout' || pathname.startsWith('/workouts/')));
     const color = selected ? (vertical ? colors.activeText : colors.navActive) : colors.navText;
     return (
       <RoutedPressable

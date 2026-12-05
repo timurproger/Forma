@@ -9,6 +9,7 @@ type AuthState =
   | { status: 'unauthenticated'; notice?: string };
 
 type AuthContextValue = AuthState & {
+  api: ApiClient;
   retryRestore(): Promise<void>;
   register(data: Registration): Promise<void>;
   signIn(data: Credentials): Promise<void>;
@@ -97,7 +98,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }
 
   return (
-    <AuthContext.Provider value={{ ...state, retryRestore, register, signIn, signOut, updateProfile }}>
+    <AuthContext.Provider value={{ ...state, api, retryRestore, register, signIn, signOut, updateProfile }}>
       {children}
     </AuthContext.Provider>
   );
