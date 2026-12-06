@@ -14,6 +14,8 @@ import { isEditable, measurementLabels, reorderSteps, statusLabels } from '../..
 import { ExercisePicker } from '../../src/workouts/ExercisePicker';
 import { ExerciseSets } from '../../src/workouts/ExerciseSets';
 import { useMutation, useResource, useWorkoutApi } from '../../src/workouts/hooks';
+import { starterSetDrafts, writeSetDrafts } from '../../src/workouts/setDraftStorage';
+import type { MeasurementType } from '../../src/types/workout';
 import { ConfirmAction, dateLabel, ResourceStatus, WorkoutForm, workoutStyles } from '../../src/workouts/ui';
 
 export default function WorkoutScreen() {
@@ -35,11 +37,11 @@ function Editor({ id }: { id: string }) {
   const mutation = useMutation();
   const [editing, setEditing] = useState(false);
   const [catalog, setCatalog] = useState(false);
-  const [openSetFor, setOpenSetFor] = useState<string>();
+  const [openSetFor, setOpenSetFor] = useState<{ id: string; type: MeasurementType }>();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   useEffect(() => {
-    if (catalog || !openSetFor || !data?.exercises.some(entry => entry.id === openSetFor)) return;
+    if (catalog || !openSetFor || !data?.exercises.some(entry => entry.id === openSetFor.id)) return;
     const frame = requestAnimationFrame(() => {
       scroll.current?.scrollToEnd({ animated: true });
       setOpenSetFor(undefined);
@@ -103,9 +105,10 @@ function Editor({ id }: { id: string }) {
                 disabled={locked} onPress={() => setCatalog(true)} />}
             </View>
             {editable && catalog && (
-              <ExercisePicker close={() => setCatalog(false)} add={async exerciseId => {
+              <ExercisePicker close={() => setCatalog(false)} add={async (exerciseId, type) => {
                 const item = await api.addItem(id, exerciseId);
-                setOpenSetFor(item.id);
+                setOpenSetFor({ id: item.id, type });
+                await writeSetDrafts(item.id, starterSetDrafts(type)).catch(() => undefined);
                 await reload();
               }} />
             )}
@@ -120,7 +123,7 @@ function Editor({ id }: { id: string }) {
                   <Typography variant="section" style={workoutStyles.content}>{index + 1}. {entry.exercise.name}</Typography>
                 </View>
                 <Typography variant="caption" tone="muted">
-                  {entry.exercise.muscle_group} · {measurementLabels[entry.exercise.measurement_type]}
+                  {entry.exercise.muscle_group} · По умолчанию: {measurementLabels[entry.exercise.measurement_type]}
                 </Typography>
                 {entry.notes && <Typography>{entry.notes}</Typography>}
                 {editable && (
@@ -139,7 +142,8 @@ function Editor({ id }: { id: string }) {
                       disabled={locked} onConfirm={() => change(() => api.removeItem(id, entry.id))} />
                   </View>
                 )}
-                <ExerciseSets entry={entry} editable={editable} busy={locked} startAdding={openSetFor === entry.id}
+                <ExerciseSets entry={entry} editable={editable} busy={locked}
+                  initialDraftType={openSetFor?.id === entry.id ? openSetFor.type : undefined}
                   save={(payload, setId) => change(() => setId
                     ? api.updateSet(id, entry.id, setId, payload)
                     : api.addSet(id, entry.id, payload))}

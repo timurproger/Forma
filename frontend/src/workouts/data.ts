@@ -1,4 +1,4 @@
-import type { MeasurementType, SetDraft, Workout, WorkoutExercise, WorkoutStatus } from '../types/workout';
+import type { ExerciseSet, MeasurementType, SetDraft, Workout, WorkoutExercise, WorkoutStatus } from '../types/workout';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 const MAX_INTEGER = 2_147_483_647;
@@ -51,19 +51,31 @@ export function completionSummary(workouts: Workout[], now: Date) {
   };
 }
 
-export function setPayload(type: MeasurementType, setNumber: number, measurement: string, weight: string): SetDraft {
+export function setMeasurementType(set: ExerciseSet, preferred: MeasurementType): MeasurementType {
+  if (set.repetitions != null && set.duration_seconds == null) return 'reps';
+  if (set.duration_seconds != null && set.repetitions == null) return 'time';
+  return preferred;
+}
+
+export function setPayload(type: MeasurementType, setNumber: number, measurement: string, weight: string,
+  clearPreviousMeasurement = false): SetDraft {
   const count = Number(measurement);
   if (!/^\d+$/.test(measurement) || count < 1 || count > MAX_INTEGER) {
     throw new Error(type === 'reps' ? 'Введи положительное число повторений.' : 'Введи длительность в целых секундах.');
   }
-  if (setNumber < 1 || setNumber > MAX_INTEGER) throw new Error('Достигнут предел номера подхода.');
+  if (!Number.isInteger(setNumber) || setNumber < 1 || setNumber > MAX_INTEGER) {
+    throw new Error('Достигнут предел номера подхода.');
+  }
   const decimal = weight.trim().replace(',', '.');
+  if (type === 'reps' && !decimal) throw new Error('Введи вес в килограммах. Для собственного веса укажи 0.');
   if (decimal && !/^\d{1,5}(\.\d{1,2})?$/.test(decimal)) {
     throw new Error('Введи вес от 0 до 99999,99 кг с точностью до двух знаков.');
   }
   return {
     set_number: setNumber, weight_kg: decimal || null,
-    ...(type === 'reps' ? { repetitions: count } : { duration_seconds: count }),
+    ...(type === 'reps'
+      ? { repetitions: count, ...(clearPreviousMeasurement ? { duration_seconds: null } : {}) }
+      : { duration_seconds: count, ...(clearPreviousMeasurement ? { repetitions: null } : {}) }),
   };
 }
 

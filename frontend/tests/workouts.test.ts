@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ApiClient, ApiError } from '../src/api/client.ts';
 import { workoutApi } from '../src/api/workouts.ts';
-import { completionSummary, isEditable, localDay, monthFilters, reorderSteps, scheduledAt, setPayload, workoutsByDay } from '../src/workouts/data.ts';
+import { completionSummary, isEditable, localDay, monthFilters, reorderSteps, scheduledAt, setMeasurementType, setPayload, workoutsByDay } from '../src/workouts/data.ts';
 import type { Workout } from '../src/types/workout.ts';
 
 const workout: Workout = {
@@ -110,6 +110,32 @@ test('adds and edits REPS and TIME sets using precise Decimal strings and only t
   assert.throws(() => setPayload('reps', 1, '2', '1.234'));
   assert.throws(() => setPayload('reps', 1, '2.5', '-1'));
   assert.throws(() => setPayload('reps', 1, '2', '-1'));
+});
+
+test('switches an existing set in either direction and reads its saved type independently of the catalog', async () => {
+  const savedReps = { id: 'set-1', workout_exercise_id: 'item', set_number: 1,
+    repetitions: 12, duration_seconds: null, weight_kg: '5.00' };
+  const time = { set_number: 1, duration_seconds: 45, repetitions: null, weight_kg: null };
+  const reps = { set_number: 1, repetitions: 10, duration_seconds: null, weight_kg: '5' };
+  const savedTime = { ...savedReps, ...time };
+  await scenario([
+    { method: 'PATCH', path: setsPath + savedReps.id, body: time, response: savedTime },
+    { method: 'GET', path: '/workouts/w', response: workout },
+    { method: 'GET', path: itemsPath, response: [item] },
+    { method: 'GET', path: '/exercises/catalog', response: { ...exercise, measurement_type: 'reps' } },
+    { method: 'GET', path: setsPath, response: [savedTime] },
+    { method: 'PATCH', path: setsPath + savedReps.id, body: reps, response: { ...savedTime, ...reps } },
+  ], async api => {
+    await api.updateSet('w', 'item', savedReps.id, setPayload('time', 1, '45', '', true));
+    const [entry] = (await api.detail('w')).exercises;
+    assert.equal(setMeasurementType(entry.sets[0], entry.exercise.measurement_type), 'time');
+    const edited = await api.updateSet('w', 'item', savedReps.id, setPayload('reps', 1, '10', '5', true));
+    assert.equal(setMeasurementType(edited, 'time'), 'reps');
+  });
+  assert.throws(() => setPayload('reps', 1, '', ''));
+  assert.throws(() => setPayload('reps', 1, '12', ''));
+  assert.equal(setPayload('reps', 1, '12', '0').weight_kg, '0');
+  assert.throws(() => setPayload('time', 1, '2147483648', ''));
 });
 
 test('loads an inclusive calendar month by local dates and follows list pagination', async () => {
