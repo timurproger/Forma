@@ -26,8 +26,8 @@ export type SetDraft = {
   set_number: number;
   weight_kg: string | null;
 } & (
-  | { repetitions: number; duration_seconds?: never }
-  | { duration_seconds: number; repetitions?: never }
+  | { repetitions: number; duration_seconds?: null }
+  | { duration_seconds: number; repetitions?: null }
 );
 export type ExerciseSet = {
   set_number: number;
