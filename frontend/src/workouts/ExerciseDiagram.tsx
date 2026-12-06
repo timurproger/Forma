@@ -1,32 +1,60 @@
-import { SvgXml } from 'react-native-svg';
+/// <reference types="expo/types/metro-require" />
 
-// Static requires let Metro bundle the original SVGs for all Expo targets.
-const diagrams: Record<string, string> = {
-  'barbell-squat': require('../../static/exercises/barbell-squat.svg'),
-  'bench-press': require('../../static/exercises/bench-press.svg'),
-  'bicep-curl': require('../../static/exercises/bicep-curl.svg'),
-  'bodyweight-squat': require('../../static/exercises/bodyweight-squat.svg'),
-  'burpees': require('../../static/exercises/burpees.svg'),
-  'crunches': require('../../static/exercises/crunches.svg'),
-  'custom': require('../../static/exercises/custom.svg'),
-  'deadlift': require('../../static/exercises/deadlift.svg'),
-  'dumbbell-press': require('../../static/exercises/dumbbell-press.svg'),
-  'dumbbell-row': require('../../static/exercises/dumbbell-row.svg'),
-  'glute-bridge': require('../../static/exercises/glute-bridge.svg'),
-  'lat-pulldown': require('../../static/exercises/lat-pulldown.svg'),
-  'lateral-raise': require('../../static/exercises/lateral-raise.svg'),
-  'leg-press': require('../../static/exercises/leg-press.svg'),
-  'lunges': require('../../static/exercises/lunges.svg'),
-  'plank': require('../../static/exercises/plank.svg'),
-  'pullups': require('../../static/exercises/pullups.svg'),
-  'pushups': require('../../static/exercises/pushups.svg'),
-  'romanian-deadlift': require('../../static/exercises/romanian-deadlift.svg'),
-  'seated-press': require('../../static/exercises/seated-press.svg'),
-  'tricep-extension': require('../../static/exercises/tricep-extension.svg'),
-};
+import { Component, useMemo, useState, type ReactNode } from 'react';
+import { Platform, View } from 'react-native';
+import { parse, SvgAst } from 'react-native-svg';
 
-export function ExerciseDiagram({ slug = 'custom' }: { slug?: string }) {
-  const xml = diagrams[slug] ?? diagrams.custom;
-  return <SvgXml xml={xml.replace(' role="img" aria-label="Схема упражнения"', '')}
-    width={80} height={60} pointerEvents="none" />;
+const diagrams = require.context('../../static/exercises', false, /\.svg$/);
+const diagramPaths = new Set(diagrams.keys());
+const standardSource = require<string>('../../static/exercises/custom.svg');
+
+const size = { width: 80, height: 60 };
+const placeholder = <View style={size} />;
+
+class DiagramBoundary extends Component<{ children: ReactNode; fallback: ReactNode }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+function WebDiagram({ source }: { source: string }) {
+  const [failedSource, setFailedSource] = useState<string>();
+  const uri = failedSource === source ? standardSource : source;
+  if (failedSource === standardSource) return placeholder;
+  return <img src={uri} alt="" {...size} onError={() => setFailedSource(uri)} />;
+}
+
+function NativeDiagram({ source, fallback }: { source: string; fallback: ReactNode }) {
+  const ast = useMemo(() => {
+    try {
+      const root = parse(source);
+      return root?.tag === 'svg' && root.children.length > 0 ? root : null;
+    } catch {
+      return null;
+    }
+  }, [source]);
+  return ast ? <SvgAst ast={ast} override={{ ...size, pointerEvents: 'none' }} /> : fallback;
+}
+
+export function ExerciseDiagram({ slug }: { slug?: string }) {
+  const path = `./${slug}.svg`;
+  const source = slug && diagramPaths.has(path) ? diagrams<string>(path) : standardSource;
+  if (Platform.OS === 'web') return <WebDiagram key={source} source={source} />;
+
+  const standard = (
+    <DiagramBoundary fallback={placeholder}>
+      <NativeDiagram source={standardSource} fallback={placeholder} />
+    </DiagramBoundary>
+  );
+  return source === standardSource ? standard : (
+    <DiagramBoundary key={source} fallback={standard}>
+      <NativeDiagram source={source} fallback={standard} />
+    </DiagramBoundary>
+  );
 }

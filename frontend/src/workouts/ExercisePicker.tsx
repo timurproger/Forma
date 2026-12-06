@@ -8,7 +8,7 @@ import { FormMessage } from '../components/FormMessage';
 import { Input } from '../components/Input';
 import { Typography } from '../components/Typography';
 import { useTheme } from '../theme/ThemeProvider';
-import type { Exercise, ExerciseDraft } from '../types/workout';
+import type { Exercise, ExerciseDraft, MeasurementType } from '../types/workout';
 import { catalogEntries, filterCatalog, resolveExercise } from './catalog';
 import { measurementLabels } from './data';
 import { ExerciseDiagram } from './ExerciseDiagram';
@@ -16,7 +16,7 @@ import { useMutation, useResource, useWorkoutApi } from './hooks';
 import { ResourceStatus, workoutStyles } from './ui';
 
 export function ExercisePicker({ add, close }: {
-  add: (id: string) => Promise<void>;
+  add: (id: string, type: MeasurementType) => Promise<void>;
   close: () => void;
 }) {
   const { colors } = useTheme();
@@ -40,8 +40,8 @@ export function ExercisePicker({ add, close }: {
     setValidation(undefined);
   }
 
-  async function attach(id: string) {
-    await add(id);
+  async function attach(id: string, type: MeasurementType) {
+    await add(id, type);
     close();
   }
 
@@ -55,7 +55,7 @@ export function ExercisePicker({ add, close }: {
     void run(async () => {
       const result = await resolveExercise(api, payload);
       if (result.needsConfirmation) setDuplicate(result.exercise);
-      else await attach(result.exercise.id);
+      else await attach(result.exercise.id, result.exercise.measurement_type);
     });
   }
 
@@ -105,7 +105,7 @@ export function ExercisePicker({ add, close }: {
                   <>
                     <Typography>«{duplicate.name}» уже есть в каталоге · {duplicate.muscle_group} · {measurementLabels[duplicate.measurement_type]}</Typography>
                     <Button label="Использовать существующее" variant="primary" disabled={busy}
-                      onPress={() => void run(() => attach(duplicate.id))} />
+                      onPress={() => void run(() => attach(duplicate.id, duplicate.measurement_type))} />
                   </>
                 ) : <Button label="Создать" variant="primary" disabled={busy} onPress={submit} />}
                 <Button label="Закрыть форму" disabled={busy} onPress={() => changeDraft(undefined)} />
@@ -125,9 +125,9 @@ export function ExercisePicker({ add, close }: {
                 </View>
                 <Button label="Добавить" accessibilityLabel={`Добавить: ${name}`} disabled={busy}
                   onPress={() => void run(async () => {
-                    if (id) return attach(id);
+                    if (id) return attach(id, measurement_type);
                     const result = await resolveExercise(api, { name, muscle_group, measurement_type }, true);
-                    await attach(result.exercise.id);
+                    await attach(result.exercise.id, result.exercise.measurement_type);
                   })} />
               </View>
             ))}
