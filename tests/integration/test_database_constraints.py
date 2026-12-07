@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+BASE = "/api"
 INSERT_ITEM = text(
     "INSERT INTO workout_exercises (id, workout_id, exercise_id, position) "
     "VALUES (:id, :workout_id, :exercise_id, :position)"
@@ -44,7 +45,7 @@ async def test_unique_positions_and_set_numbers_are_enforced_by_postgres(
     workout = await create_workout(headers)
     exercise = await create_exercise(headers)
     item = await add_exercise(headers, workout["id"], exercise["id"], position=3)
-    path = f"/api/v1/workouts/{workout['id']}/exercises/{item['id']}/sets/"
+    path = f"{BASE}/workouts/{workout['id']}/exercises/{item['id']}/sets/"
     assert (
         await client.post(
             path, headers=headers, json={"set_number": 2, "repetitions": 10}
@@ -153,7 +154,7 @@ async def test_deleting_workout_exercise_removes_its_sets_from_postgres(
     workout = await create_workout(headers)
     exercise = await create_exercise(headers)
     item = await add_exercise(headers, workout["id"], exercise["id"])
-    path = f"/api/v1/workouts/{workout['id']}/exercises/{item['id']}"
+    path = f"{BASE}/workouts/{workout['id']}/exercises/{item['id']}"
     response = await client.post(
         f"{path}/sets/", headers=headers, json={"set_number": 1, "repetitions": 10}
     )

@@ -2,6 +2,7 @@ from uuid import uuid4
 
 import pytest
 
+BASE = "/api"
 
 @pytest.mark.asyncio
 async def test_user_cannot_access_another_users_workout_tree(
@@ -12,7 +13,7 @@ async def test_user_cannot_access_another_users_workout_tree(
     exercise = await create_exercise(owner)
     workout = await create_workout(owner)
     item = await add_exercise(owner, workout["id"], exercise["id"])
-    workout_path = f"/api/v1/workouts/{workout['id']}"
+    workout_path = f"{BASE}/workouts/{workout['id']}"
     exercises = f"{workout_path}/exercises/"
     sets = f"{exercises}{item['id']}/sets/"
     response = await client.post(
@@ -37,7 +38,7 @@ async def test_user_cannot_access_another_users_workout_tree(
     sibling = await add_exercise(owner, workout["id"], exercise["id"], position=1)
     other_workout = await create_workout(owner)
     wrong_workout = (
-        f"/api/v1/workouts/{other_workout['id']}/exercises/{item['id']}/sets/"
+        f"{BASE}/workouts/{other_workout['id']}/exercises/{item['id']}/sets/"
     )
     wrong_item = f"{exercises}{sibling['id']}/sets/{set_id}"
     assert (await client.get(wrong_workout, headers=owner)).status_code == 404
