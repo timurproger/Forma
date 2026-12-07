@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 BASE = "/api"
-EXERCISES = "{BASE}/exercises/"
+EXERCISES = f"{BASE}/exercises/"
 
 
 @pytest.mark.asyncio
