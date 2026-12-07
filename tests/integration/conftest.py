@@ -13,7 +13,9 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
+import asyncpg
 
+BASE = "/api"
 ROOT = Path(__file__).resolve().parents[2]
 TEST_URL_VAR = "FORMA_TEST_DATABASE_URL"
 TEST_DB = "forma_test"
@@ -40,6 +42,40 @@ def validated_url(raw: str) -> URL:
             f"loopback address and port, database {TEST_DB}, without query options"
         )
     return url
+
+
+async def ensure_test_database(url: URL) -> None:
+    connection = await asyncpg.connect(
+        host=url.host,
+        port=url.port,
+        user=url.username,
+        password=url.password,
+        database="postgres",
+        timeout=5,
+    )
+
+    try:
+        version = int(await connection.fetchval("SHOW server_version_num"))
+
+        if not 150000 <= version < 160000:
+            raise RuntimeError("Integration tests require PostgreSQL 15")
+
+        exists = await connection.fetchval(
+            "SELECT 1 FROM pg_database WHERE datname = $1",
+            TEST_DB,
+        )
+
+        if exists:
+            return
+
+        try:
+            await connection.execute(
+                'CREATE DATABASE "forma_test"'
+            )
+        except asyncpg.DuplicateDatabaseError:
+            pass
+    finally:
+        await connection.close()
 
 
 async def check_database(url: URL) -> None:
@@ -74,7 +110,10 @@ def backend_environment(url: URL) -> dict[str, str]:
 
 def migrate_test_database(raw: str) -> URL:
     url = validated_url(raw)
+
+    asyncio.run(ensure_test_database(url))
     asyncio.run(check_database(url))
+
     subprocess.run(
         [
             sys.executable,
@@ -89,7 +128,9 @@ def migrate_test_database(raw: str) -> URL:
         env=os.environ | backend_environment(url),
         check=True,
     )
+
     return url
+
 
 
 @pytest.fixture(scope="session")
@@ -149,7 +190,7 @@ def register_and_login(client):
             "password": "valid-integration-password",
         }
         registration = await client.post(
-            "/api/v1/auth/register",
+            f"{BASE}/auth/register",
             json={
                 **credentials,
                 "username": f"{role}-{suffix}",
@@ -158,7 +199,7 @@ def register_and_login(client):
             },
         )
         assert registration.status_code == 201, registration.text
-        login = await client.post("/api/v1/auth/login", json=credentials)
+        login = await client.post(f"{BASE}/auth/login", json=credentials)
         assert login.status_code == 200, login.text
         return (
             registration.json(),
@@ -172,7 +213,7 @@ def register_and_login(client):
 def create_workout(client):
     async def create(headers, **fields):
         response = await client.post(
-            "/api/v1/workouts/",
+            f"{BASE}/workouts/",
             headers=headers,
             json={"name": "Leg day", "scheduled_at": "2027-01-15T18:00:00Z"} | fields,
         )
@@ -186,7 +227,7 @@ def create_workout(client):
 def create_exercise(client):
     async def create(headers, **fields):
         response = await client.post(
-            "/api/v1/exercises/",
+            f"{BASE}/exercises/",
             headers=headers,
             json={
                 "name": f"Squat {uuid4().hex}",
@@ -205,7 +246,7 @@ def create_exercise(client):
 def add_exercise(client):
     async def create(headers, workout_id, exercise_id, position=0):
         response = await client.post(
-            f"/api/v1/workouts/{workout_id}/exercises/",
+            f"{BASE}/workouts/{workout_id}/exercises/",
             headers=headers,
             json={"exercise_id": exercise_id, "position": position},
         )
