@@ -1,4 +1,3 @@
-
 import enum
 import uuid
 from datetime import datetime
@@ -8,14 +7,17 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.db.base import Base
 
+
 class UserRole(str, enum.Enum):
     STUDENT = "student"
     TRAINER = "trainer"
+
 
 class TrainingLevel(str, enum.Enum):
     BEGINNER = "beginner"
     INTERMEDIATE = "intermediate"
     ADVANCED = "advanced"
+
 
 class User(Base):
     __tablename__ = "users"
@@ -26,7 +28,12 @@ class User(Base):
         default=uuid.uuid4,
     )
 
-    username: Mapped[str] = mapped_column(String(50))
+    username: Mapped[str] = mapped_column(
+        String(50),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
 
     email: Mapped[str] = mapped_column(
         String(255),
