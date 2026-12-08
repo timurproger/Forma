@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { ApiClient, ApiError, type TokenStorage } from '../src/api/client.ts';
 import { validateRegistration } from '../src/auth/validation.ts';
 import type { TokenResponse } from '../src/types/auth.ts';
@@ -26,10 +28,45 @@ function deferred() {
   return { promise, resolve };
 }
 
+test('builds one API prefix from a bare origin and preserves endpoint slashes and query strings', async () => {
+  const calls: string[] = [];
+  const api = new ApiClient(' https://example.test:8443/ ', memoryStorage(), async (url, init) => {
+    calls.push(String(url));
+    assert.equal(init?.redirect, 'error');
+    return json({});
+  });
+  const options = { authenticated: false };
+  await api.request('/workouts/?search=a%2Fb&limit=10', options);
+  await api.request('/workouts/id', options);
+  assert.deepEqual(calls, [
+    'https://example.test:8443/api/workouts/?search=a%2Fb&limit=10',
+    'https://example.test:8443/api/workouts/id',
+  ]);
+});
+
+test('rejects origins with an API path and rejects already prefixed routes before transport', async () => {
+  let requests = 0;
+  const transport: typeof fetch = async () => { requests++; return json({}); };
+  const options = { authenticated: false };
+  const misconfigured = new ApiClient('http://localhost:8000/api/', memoryStorage(), transport);
+  await assert.rejects(misconfigured.request('/users/me', options), /EXPO_PUBLIC_API_URL/);
+  const api = new ApiClient('http://localhost:8000', memoryStorage(), transport);
+  for (const path of ['/api/users/me', '/api?limit=1', '//example.test/users/me', '/a/../../users/me']) {
+    await assert.rejects(api.request(path, options), /относительный путь/);
+  }
+  assert.equal(requests, 0);
+});
+
+test('the shared URL builder works as a classic browser script for static Web', () => {
+  const source = readFileSync(new URL('../static/api-url.js', import.meta.url), 'utf8');
+  const result = runInNewContext(source + '\n buildApiUrl("https://example.test", "/me");');
+  assert.equal(result, 'https://example.test/api/me');
+});
+
 test('register uses the FastAPI contract and does not create a session', async () => {
   const store = memoryStorage();
   const api = new ApiClient('http://127.0.0.1:8000', store, async (url, init) => {
-    assert.equal(url, 'http://127.0.0.1:8000/api/v1/auth/register');
+    assert.equal(url, 'http://127.0.0.1:8000/api/auth/register');
     assert.equal(new Headers(init?.headers).get('Authorization'), null);
     assert.deepEqual(JSON.parse(String(init?.body)), {
       username: 'Student', email: 'student@example.com', password: 'valid-password',
@@ -52,11 +89,13 @@ test('register uses the FastAPI contract and does not create a session', async (
 test('login stores the JWT pair, restore reads it and PATCH uses the bearer token', async () => {
   const store = memoryStorage();
   const transport: typeof fetch = async (url, init) => {
-    if (String(url).endsWith('/auth/login')) {
+    if (String(url) === 'http://localhost:8000/api/auth/login') {
       assert.equal(new Headers(init?.headers).has('Authorization'), false);
+      assert.equal(init?.method, 'POST');
       const credentials = JSON.parse(String(init?.body));
       return credentials.password === 'correct-password' ? json(original) : rejected();
     }
+    assert.equal(url, 'http://localhost:8000/api/users/me');
     assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer old');
     if (init?.method === 'PATCH') {
       assert.deepEqual(JSON.parse(String(init.body)), { username: 'Updated', level: 'advanced' });
@@ -96,8 +135,10 @@ test('parallel expired requests share refresh and late 401 uses the updated toke
   let earlyRequests = 0;
   const tokensUsed: string[] = [];
   const api = new ApiClient('http://localhost:8000', store, async (url, init) => {
-    if (String(url).endsWith('/auth/refresh')) {
+    if (String(url) === 'http://localhost:8000/api/auth/refresh') {
       refreshes++;
+      assert.equal(init?.method, 'POST');
+      assert.equal(new Headers(init?.headers).has('Authorization'), false);
       assert.deepEqual(JSON.parse(String(init?.body)), { refresh_token: 'refresh-old' });
       refreshStarted.resolve();
       await allowRefresh.promise;
@@ -146,7 +187,7 @@ test('a second 401 ends the session without a second refresh or retry', async ()
   });
   await api.startSession(original);
   await assert.rejects(api.request('/users/me'), { status: 401 });
-  assert.deepEqual(calls, ['/api/v1/users/me', '/api/v1/auth/refresh', '/api/v1/users/me']);
+  assert.deepEqual(calls, ['/api/users/me', '/api/auth/refresh', '/api/users/me']);
   assert.equal(await store.read(), null);
 });
 

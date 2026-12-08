@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { ApiClient, ApiError } from '../src/api/client.ts';
+import { coachApi, type Invitation, type InvitationAction, type TrainerConnection } from '../src/api/coach.ts';
+import { createInvitationResponder } from '../src/coach/actions.ts';
+
+const date = '2026-12-08T10:00:00Z';
+const coach = { id: 'trainer-1', username: 'CoachAnna', role: 'trainer', level: 'advanced' } as const;
+const pending: Invitation = {
+  id: 'invite-1', trainer_id: coach.id, student_id: 'student-1',
+  status: 'PENDING', created_at: date, responded_at: null,
+};
+const connection = { id: 'connection-1', created_at: date, user: coach };
+
+async function authenticated(transport: typeof fetch) {
+  const api = new ApiClient('http://127.0.0.1:8000', {
+    async read() { return null; }, async write() {}, async remove() {},
+  }, transport);
+  await api.startSession({ access_token: 'access', refresh_token: 'refresh', token_type: 'bearer' });
+  return coachApi(api);
+}
+
+test('loads pending invitations, resolves the public username once per trainer and loads multiple connections', async () => {
+  const calls: string[] = [];
+  const api = await authenticated(async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    calls.push(path);
+    assert.equal(init?.method, 'GET');
+    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer access');
+    switch (path) {
+      case '/api/users/me/invitations': return Response.json([
+        pending,
+        { ...pending, id: 'invite-2' },
+        { ...pending, id: 'closed', trainer_id: 'closed-trainer', status: 'DECLINED' },
+      ]);
+      case '/api/users/trainer-1': return Response.json(coach);
+      case '/api/users/me/trainers': return Response.json([
+        connection,
+        { ...connection, id: 'connection-2', user: { ...coach, id: 'trainer-2', username: 'CoachMax' } },
+      ]);
+      default: throw new Error('Unexpected request: ' + path);
+    }
+  });
+  const invitations = await api.pendingInvitations();
+  assert.deepEqual(invitations.map(row => [row.id, row.trainer?.username]), [
+    ['invite-1', 'CoachAnna'], ['invite-2', 'CoachAnna'],
+  ]);
+  assert.deepEqual((await api.trainers()).map(row => row.user.username), ['CoachAnna', 'CoachMax']);
+  assert.deepEqual(calls, ['/api/users/me/invitations', '/api/users/trainer-1', '/api/users/me/trainers']);
+});
+
+test('empty coach data needs no public profile lookups', async () => {
+  const paths: string[] = [];
+  const api = await authenticated(async url => {
+    paths.push(new URL(String(url)).pathname);
+    return Response.json([]);
+  });
+  assert.deepEqual(await api.pendingInvitations(), []);
+  assert.deepEqual(await api.trainers(), []);
+  assert.deepEqual(paths, ['/api/users/me/invitations', '/api/users/me/trainers']);
+});
+
+test('a missing public profile leaves a pending invitation actionable', async () => {
+  const api = await authenticated(async url => new URL(String(url)).pathname === '/api/users/me/invitations'
+    ? Response.json([pending])
+    : Response.json({ detail: 'User not found' }, { status: 404 }));
+  assert.deepEqual(await api.pendingInvitations(), [{ ...pending, trainer: null }]);
+});
+
+for (const action of ['accept', 'decline'] as const) {
+  test(`${action} posts once, confirms the response and reloads the required lists`, async () => {
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const paths: string[] = [];
+    const confirmed: [string, InvitationAction][] = [];
+    const states: object[] = [];
+    let newInvitations: Invitation[] | undefined;
+    let newTrainers: TrainerConnection[] | undefined;
+    const api = await authenticated(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      paths.push(path);
+      assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer access');
+      if (path === `/api/users/me/invitations/${pending.id}/${action}`) {
+        assert.equal(init?.method, 'POST');
+        assert.equal(init?.body, undefined);
+        await wait;
+        return Response.json({ ...pending, status: action === 'accept' ? 'ACCEPTED' : 'DECLINED', responded_at: date });
+      }
+      assert.equal(init?.method, 'GET');
+      return Response.json(path === '/api/users/me/trainers' ? [connection] : []);
+    });
+    const respond = createInvitationResponder({
+      respond: api.respond,
+      async reloadInvitations() { newInvitations = await api.pendingInvitations(); },
+      async reloadTrainers() { newTrainers = await api.trainers(); },
+      onConfirmed: (id, value) => confirmed.push([id, value]),
+      onState: (_id, state) => states.push(state),
+    });
+    const first = respond(pending.id, action);
+    await respond(pending.id, action === 'accept' ? 'decline' : 'accept');
+    assert.deepEqual(states, [{ busy: true }]);
+    assert.deepEqual(confirmed, []);
+    release();
+    await first;
+    await respond(pending.id, action);
+    assert.deepEqual(paths, [
+      `/api/users/me/invitations/${pending.id}/${action}`, '/api/users/me/invitations',
+      ...(action === 'accept' ? ['/api/users/me/trainers'] : []),
+    ]);
+    assert.deepEqual(confirmed, [[pending.id, action]]);
+    assert.deepEqual(states, [{ busy: true }, {}]);
+    assert.deepEqual(newInvitations, []);
+    assert.deepEqual(newTrainers, action === 'accept' ? [connection] : undefined);
+  });
+}
+
+test('401, 403, 404, 409 and network failures preserve the invitation and release the lock for retry', async () => {
+  const failures = [
+    [new ApiError(401, ''), /Сессия истекла/],
+    [new ApiError(403, ''), /нет доступа/],
+    [new ApiError(404, ''), /больше недоступно/],
+    [new ApiError(409, ''), /Обнови список/],
+    [new ApiError(null, 'Не удалось связаться с сервером.'), /Не удалось связаться/],
+  ] as const;
+  for (const [failure, expected] of failures) {
+    let attempts = 0;
+    let confirmations = 0;
+    let reloads = 0;
+    const errors: string[] = [];
+    const respond = createInvitationResponder({
+      async respond() {
+        if (++attempts === 1) throw failure;
+        return { ...pending, status: 'DECLINED' };
+      },
+      async reloadInvitations() { reloads++; },
+      async reloadTrainers() { assert.fail('Declining should not reload trainers'); },
+      onConfirmed: () => { confirmations++; },
+      onState: (_id, state) => { if (state.error) errors.push(state.error); },
+    });
+    await respond(pending.id, 'decline');
+    assert.match(errors[0], expected);
+    assert.equal(confirmations, 0);
+    assert.equal(reloads, 0);
+    await respond(pending.id, 'decline');
+    assert.equal(confirmations, 1);
+    assert.equal(reloads, 1);
+  }
+});
