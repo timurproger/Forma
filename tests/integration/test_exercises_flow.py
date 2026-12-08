@@ -1,8 +1,8 @@
 from uuid import uuid4
 
 import pytest
-
-EXERCISES = "/api/v1/exercises/"
+BASE = "/api"
+EXERCISES = f"{BASE}/exercises/"
 
 
 @pytest.mark.asyncio

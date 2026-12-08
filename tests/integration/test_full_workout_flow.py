@@ -4,6 +4,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy import text
 
+BASE = "/api"
 
 @pytest.mark.asyncio
 async def test_full_workout_flow(
@@ -13,7 +14,7 @@ async def test_full_workout_flow(
     exercise = await create_exercise(trainer)
     _, student = await register_and_login()
     workout = await create_workout(student)
-    workout_path = f"/api/v1/workouts/{workout['id']}"
+    workout_path = f"{BASE}/workouts/{workout['id']}"
     item = await add_exercise(student, workout["id"], exercise["id"])
     sets_path = f"{workout_path}/exercises/{item['id']}/sets/"
 

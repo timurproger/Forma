@@ -1,0 +1,170 @@
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.db.dependencies import get_session
+from backend.app.models.user import User
+from backend.app.schemas.trainer import (
+    InvitationCreate,
+    InvitationResponse,
+    PublicUserResponse,
+    TrainerStudentResponse,
+)
+from backend.app.services.trainer import TrainerService
+from backend.app.core.dependencies import get_current_user
+
+
+router = APIRouter(tags=["Trainer"])
+
+
+
+
+SessionDep = Annotated[AsyncSession, Depends(get_session)]
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+async def get_service(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> TrainerService:
+    return TrainerService(session)
+
+
+ServiceDep = Annotated[TrainerService, Depends(get_service)]
+
+
+@router.get(
+    "/users/by-username/{username}",
+    response_model=PublicUserResponse,
+)
+async def find_user(
+    username: str,
+    service: ServiceDep,
+    current_user: CurrentUser,
+):
+    return await service.find_user(username)
+
+
+@router.post(
+    "/trainer/invitations",
+    response_model=InvitationResponse,
+    status_code=201,
+)
+async def create_invitation(
+    data: InvitationCreate,
+    service: ServiceDep,
+    current_user: CurrentUser,
+):
+    return await service.create_invitation(
+        current_user,
+        data.student_id,
+    )
+
+
+@router.get(
+    "/trainer/invitations",
+    response_model=list[InvitationResponse],
+)
+async def get_sent_invitations(
+    service: ServiceDep,
+    current_user: CurrentUser,
+):
+    return await service.get_sent_invitations(current_user)
+
+
+@router.delete(
+    "/trainer/invitations/{invitation_id}",
+    response_model=InvitationResponse,
+)
+async def cancel_invitation(
+    invitation_id: uuid.UUID,
+    service: ServiceDep,
+    current_user: CurrentUser,
+):
+    return await service.cancel_invitation(
+        current_user,
+        invitation_id,
+    )
+
+
+@router.get(
+    "/users/me/invitations",
+    response_model=list[InvitationResponse],
+)
+async def get_received_invitations(
+    service: ServiceDep,
+    current_user: CurrentUser,
+):
+    return await service.get_received_invitations(current_user)
+
+
+@router.post(
+    "/users/me/invitations/{invitation_id}/accept",
+    response_model=InvitationResponse,
+)
+async def accept_invitation(
+    invitation_id: uuid.UUID,
+    service: ServiceDep,
+    current_user: CurrentUser,
+):
+    return await service.accept_invitation(
+        current_user,
+        invitation_id,
+    )
+
+
+@router.post(
+    "/users/me/invitations/{invitation_id}/decline",
+    response_model=InvitationResponse,
+)
+async def decline_invitation(
+    invitation_id: uuid.UUID,
+    service: ServiceDep,
+    current_user: CurrentUser,
+):
+    return await service.decline_invitation(
+        current_user,
+        invitation_id,
+    )
+
+
+@router.get(
+    "/users/me/trainers",
+    response_model=list[TrainerStudentResponse],
+)
+async def get_my_trainers(
+    service: ServiceDep,
+    current_user: CurrentUser,
+):
+    connections = await service.get_my_trainers(current_user)
+
+    return [
+        TrainerStudentResponse(
+            id=connection.id,
+            created_at=connection.created_at,
+            user=PublicUserResponse.model_validate(trainer),
+        )
+        for connection, trainer in connections
+    ]
+
+
+@router.get(
+    "/trainer/students",
+    response_model=list[TrainerStudentResponse],
+)
+async def get_my_students(
+    service: ServiceDep,
+    current_user: CurrentUser,
+):
+    connections = await service.get_my_students(current_user)
+
+    return [
+        TrainerStudentResponse(
+            id=connection.id,
+            created_at=connection.created_at,
+            user=PublicUserResponse.model_validate(student),
+        )
+        for connection, student in connections
+    ]

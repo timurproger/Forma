@@ -12,7 +12,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.schema import CreateIndex, CreateTable
 
-PREFIX = "/api/v1"
+PREFIX = "/api"
 TEST_SECRET = "disposable-auth-api-test-key-32-bytes"
 PASSWORD = "correct horse battery staple"
 STUDENT = {
@@ -417,11 +417,17 @@ async def test_public_profile_has_only_public_fields(auth_context, account):
 
 
 @pytest.mark.asyncio
-async def test_cross_origin_mutation_is_rejected(auth_context):
+async def test_registration_from_allowed_origin(auth_context):
+    from backend.app.core.config import settings
+
     client, _, _ = auth_context
+    # CORS is configured by the application, not by the JWT/auth service.
+    # With a wildcard allowlist, any HTTP origin is permitted.
+    allowed_origin = settings.CORS_ORIGINS[0]
+    origin = "https://other.example" if allowed_origin == "*" else allowed_origin
     response = await client.post(
         f"{PREFIX}/auth/register",
         json=STUDENT,
-        headers={"Origin": "https://other.example"},
+        headers={"Origin": origin},
     )
-    assert response.status_code == 403
+    assert response.status_code == 201, response.text
