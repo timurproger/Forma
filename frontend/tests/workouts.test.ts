@@ -11,7 +11,7 @@ const workout: Workout = {
 };
 const exercise = { id: 'catalog', name: 'Планка', muscle_group: 'Кор', measurement_type: 'time' };
 const item = { id: 'item', workout_id: 'w', exercise_id: 'catalog', position: 0, notes: null };
-const prefix = '/api/v1';
+const prefix = '/api';
 const itemsPath = '/workouts/w/exercises/';
 const setsPath = itemsPath + 'item/sets/';
 type Step = { method: string; path: string; body?: object; response?: object; status?: number };
@@ -28,6 +28,7 @@ async function scenario(steps: Step[], run: (api: ReturnType<typeof workoutApi>)
       const actual = new URL(String(url));
       assert.equal(actual.pathname + actual.search, prefix + expected.path);
       assert.equal(init?.method, expected.method);
+      assert.equal(init?.redirect, 'error');
       assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer test-access');
       assert.deepEqual(init?.body ? JSON.parse(String(init.body)) : undefined, expected.body);
       return expected.status === 204 ? new Response(null, { status: 204 })
@@ -69,6 +70,9 @@ test('creates a workout using local date/time, saves an edit, reloads it and del
 test('filters catalog on the server and attaches the same exercise twice', async () => {
   const repeated = { ...item, id: 'repeated', position: 1 };
   await scenario([
+    { method: 'POST', path: '/exercises/', body: {
+      name: exercise.name, muscle_group: exercise.muscle_group, measurement_type: 'time',
+    }, status: 201, response: exercise },
     { method: 'GET', path: '/exercises/?limit=100&offset=0&search=%D0%9F%D0%BB&muscle_group=%D0%9A%D0%BE%D1%80', response: [exercise] },
     { method: 'POST', path: itemsPath, body: { exercise_id: exercise.id }, response: item, status: 201 },
     { method: 'POST', path: itemsPath, body: { exercise_id: exercise.id }, response: repeated, status: 201 },
@@ -79,6 +83,7 @@ test('filters catalog on the server and attaches the same exercise twice', async
     { method: 'GET', path: itemsPath + 'repeated/sets/', response: [] },
     { method: 'DELETE', path: itemsPath + 'repeated', status: 204 },
   ], async api => {
+    await api.createExercise({ name: exercise.name, muscle_group: exercise.muscle_group, measurement_type: 'time' });
     const [found] = await api.catalog({ search: 'Пл', muscle_group: 'Кор' });
     await api.addItem('w', found.id);
     await api.addItem('w', found.id);

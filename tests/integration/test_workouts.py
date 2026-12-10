@@ -8,7 +8,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.schema import CreateIndex, CreateTable
 
-COLLECTION = "/api/v1/workouts/"
+COLLECTION = "/api/workouts/"
 SCHEDULED = "2026-12-01T19:00:00+03:00"
 PAYLOAD = {"name": "Leg day", "scheduled_at": SCHEDULED}
 

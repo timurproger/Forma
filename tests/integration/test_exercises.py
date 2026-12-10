@@ -8,7 +8,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.schema import CreateIndex, CreateTable
 
-COLLECTION = "/api/v1/exercises/"
+COLLECTION = "/api/exercises/"
 EXERCISE = {
     "name": "Squat",
     "muscle_group": "legs",

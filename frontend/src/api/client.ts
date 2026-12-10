@@ -1,3 +1,4 @@
+import buildApiUrl from '../../static/api-url.js';
 import type { TokenResponse } from '../types/auth';
 
 export interface TokenStorage {
@@ -203,10 +204,17 @@ export class ApiClient {
     } catch {
       throw new ApiError(null, 'Укажи адрес API в EXPO_PUBLIC_API_URL.');
     }
+    let url: string;
+    try {
+      url = buildApiUrl(base.origin, path);
+    } catch (error) {
+      if (error instanceof TypeError) throw new ApiError(null, error.message);
+      throw error;
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      const response = await this.transport(`${base.origin}/api/v1${path}`, {
+      const response = await this.transport(url, {
         method: options.method ?? 'GET',
         headers: {
           Accept: 'application/json',

@@ -1,6 +1,6 @@
 import pytest
 
-WORKOUTS = "/api/v1/workouts/"
+WORKOUTS = "/api/workouts/"
 
 
 @pytest.mark.asyncio
