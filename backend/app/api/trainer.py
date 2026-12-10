@@ -19,9 +19,6 @@ from backend.app.core.dependencies import get_current_user
 
 router = APIRouter(tags=["Trainer"])
 
-
-
-
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
@@ -168,3 +165,32 @@ async def get_my_students(
         )
         for connection, student in connections
     ]
+
+@router.delete(
+    "/trainer/students/{student_id}",
+    status_code=204,
+)
+async def remove_student(
+    student_id: uuid.UUID,
+    current_user: CurrentUser,
+    service: ServiceDep,
+) -> None:
+    await service.remove_student(
+        trainer=current_user,
+        student_id=student_id,
+    )
+
+
+@router.delete(
+    "/users/me/trainers/{trainer_id}",
+    status_code=204,
+)
+async def leave_trainer(
+    trainer_id: uuid.UUID,
+    current_user: CurrentUser,
+    service: ServiceDep,
+) -> None:
+    await service.leave_trainer(
+        student=current_user,
+        trainer_id=trainer_id,
+    )

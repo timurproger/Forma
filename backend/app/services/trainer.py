@@ -207,3 +207,43 @@ class TrainerService:
         self.require_role(trainer, UserRole.TRAINER)
 
         return await self.repository.list_students(trainer.id)
+
+    async def remove_student(
+            self,
+            trainer: User,
+            student_id: uuid.UUID,
+    ) -> None:
+        self.require_role(trainer, UserRole.TRAINER)
+
+        deleted = await self.repository.delete_connection(
+            trainer_id=trainer.id,
+            student_id=student_id,
+        )
+
+        if not deleted:
+            raise HTTPException(
+                status_code=404,
+                detail="Связь с учеником не найдена",
+            )
+
+        await self.commit()
+
+    async def leave_trainer(
+            self,
+            student: User,
+            trainer_id: uuid.UUID,
+    ) -> None:
+        self.require_role(student, UserRole.STUDENT)
+
+        deleted = await self.repository.delete_connection(
+            trainer_id=trainer_id,
+            student_id=student.id,
+        )
+
+        if not deleted:
+            raise HTTPException(
+                status_code=404,
+                detail="Связь с тренером не найдена",
+            )
+
+        await self.commit()
