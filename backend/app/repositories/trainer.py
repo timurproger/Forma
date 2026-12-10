@@ -1,6 +1,6 @@
 
 import uuid
-
+from sqlalchemy import delete
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,6 +10,7 @@ from backend.app.models.trainer_invitation import (
     TrainerInvitation,
 )
 from backend.app.models.trainer_student import TrainerStudent
+
 
 
 class TrainerRepository:
@@ -117,3 +118,20 @@ class TrainerRepository:
 
     def add_connection(self, connection: TrainerStudent) -> None:
         self.session.add(connection)
+
+    async def delete_connection(
+            self,
+            trainer_id: uuid.UUID,
+            student_id: uuid.UUID,
+    ) -> bool:
+        stmt = (
+            delete(TrainerStudent)
+            .where(
+                TrainerStudent.trainer_id == trainer_id,
+                TrainerStudent.student_id == student_id,
+            )
+            .returning(TrainerStudent.id)
+        )
+
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none() is not None

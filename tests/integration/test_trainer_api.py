@@ -260,3 +260,107 @@ async def test_trainer_endpoints_require_jwt(
     )
 
     assert response.status_code == 401, response.text
+
+
+async def test_trainer_removes_student(client, register_and_login):
+    trainer, th, student, sh = await create_accounts(register_and_login)
+
+    invitation = await send_invitation(client, th, student["id"])
+    assert invitation.status_code == 201
+
+    accepted = await client.post(
+        f"{BASE}/users/me/invitations/{invitation.json()['id']}/accept",
+        headers=sh,
+    )
+    assert accepted.status_code == 200
+
+    response = await client.delete(
+        f"{BASE}/trainer/students/{student['id']}",
+        headers=th,
+    )
+    assert response.status_code == 204
+    assert response.content == b""
+
+    students = await client.get(f"{BASE}/trainer/students", headers=th)
+    assert students.status_code == 200
+    assert students.json() == []
+
+    trainers = await client.get(f"{BASE}/users/me/trainers", headers=sh)
+    assert trainers.status_code == 200
+    assert trainers.json() == []
+
+    response = await client.delete(
+        f"{BASE}/trainer/students/{student['id']}",
+        headers=th,
+    )
+    assert response.status_code == 404
+
+
+async def test_student_leaves_trainer(client, register_and_login):
+    trainer, th, student, sh = await create_accounts(register_and_login)
+
+    invitation = await send_invitation(client, th, student["id"])
+    assert invitation.status_code == 201
+
+    accepted = await client.post(
+        f"{BASE}/users/me/invitations/{invitation.json()['id']}/accept",
+        headers=sh,
+    )
+    assert accepted.status_code == 200
+
+    response = await client.delete(
+        f"{BASE}/users/me/trainers/{trainer['id']}",
+        headers=sh,
+    )
+    assert response.status_code == 204
+    assert response.content == b""
+
+    trainers = await client.get(f"{BASE}/users/me/trainers", headers=sh)
+    assert trainers.status_code == 200
+    assert trainers.json() == []
+
+    students = await client.get(f"{BASE}/trainer/students", headers=th)
+    assert students.status_code == 200
+    assert students.json() == []
+
+
+async def test_cannot_remove_another_trainers_student(
+    client, register_and_login
+):
+    trainer, th, student, sh = await create_accounts(register_and_login)
+    _, other_trainer_headers = await register_and_login("trainer")
+
+    invitation = await send_invitation(client, th, student["id"])
+    assert invitation.status_code == 201
+
+    accepted = await client.post(
+        f"{BASE}/users/me/invitations/{invitation.json()['id']}/accept",
+        headers=sh,
+    )
+    assert accepted.status_code == 200
+
+    response = await client.delete(
+        f"{BASE}/trainer/students/{student['id']}",
+        headers=other_trainer_headers,
+    )
+    assert response.status_code == 404
+
+    # Связь настоящего тренера сохранилась.
+    students = await client.get(f"{BASE}/trainer/students", headers=th)
+    assert students.status_code == 200
+    assert any(
+        item["user"]["id"] == student["id"]
+        for item in students.json()
+    )
+
+
+async def test_student_cannot_remove_student(
+    client, register_and_login
+):
+    _, _, student, sh = await create_accounts(register_and_login)
+
+    response = await client.delete(
+        f"{BASE}/trainer/students/{student['id']}",
+        headers=sh,
+    )
+    assert response.status_code == 403
