@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { levels, roles, validateRegistration } from '../auth/validation';
+import { isProfileUsername, profileHref } from '../coach/profileLinks';
 import { useTheme } from '../theme/ThemeProvider';
 import type { TrainingLevel, UserRole } from '../types/auth';
 import { Brand } from './Brand';
@@ -23,7 +24,8 @@ export function AuthScreen({ registeredAccount: isLogin }: { registeredAccount: 
   const { colors } = useTheme();
   const auth = useAuth();
   const router = useRouter();
-  const { registered } = useLocalSearchParams<{ registered?: string }>();
+  const { registered, profile } = useLocalSearchParams<{ registered?: string; profile?: string }>();
+  const returnProfile = isProfileUsername(profile) ? profile : undefined;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -36,7 +38,7 @@ export function AuthScreen({ registeredAccount: isLogin }: { registeredAccount: 
   const [fields, setFields] = useState<Record<string, string>>({});
 
   if (auth.status === 'loading') return <SessionLoading />;
-  if (auth.status === 'authenticated') return <Redirect href="/" />;
+  if (auth.status === 'authenticated') return <Redirect href={returnProfile ? profileHref(returnProfile) : '/'} />;
 
   async function submit() {
     if (busy) return;
@@ -57,7 +59,7 @@ export function AuthScreen({ registeredAccount: isLogin }: { registeredAccount: 
         await auth.signIn(credentials);
       } else {
         await auth.register(registration);
-        router.replace({ pathname: '/login', params: { registered: '1' } });
+        router.replace({ pathname: '/login', params: { registered: '1', profile: returnProfile } });
       }
       setPassword('');
       setConfirmation('');
@@ -140,7 +142,7 @@ export function AuthScreen({ registeredAccount: isLogin }: { registeredAccount: 
             <FormMessage message={message} />
             <Button label={busy ? (isLogin ? 'Входим…' : 'Создаём аккаунт…') : (isLogin ? 'Войти' : 'Создать аккаунт')}
               icon="arrow" variant="primary" disabled={busy} onPress={() => { void submit(); }} />
-            <Button href={isLogin ? '/register' : '/login'}
+            <Button href={{ pathname: isLogin ? '/register' : '/login', params: { profile: returnProfile } }}
               label={isLogin ? 'Регистрация' : 'Войти в свой аккаунт'} variant="quiet" disabled={busy} />
           </Card>
         </Screen>

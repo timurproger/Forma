@@ -1,12 +1,15 @@
 import type { PropsWithChildren } from 'react';
 import { StyleSheet, View } from 'react-native';
-import type { IncomingInvitation, InvitationAction, TrainerConnection } from '../api/coach';
+import type { IncomingInvitation, InvitationAction, OutgoingInvitation, PublicUser, TrainerConnection } from '../api/coach';
+import { levels, roles } from '../auth/validation';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { FormMessage } from '../components/FormMessage';
 import { Typography } from '../components/Typography';
 import { useTheme } from '../theme/ThemeProvider';
 import { spacing } from '../theme/tokens';
+import { useCancelInvitation } from './hooks';
+import { isProfileUsername, profileHref } from './profileLinks';
 
 export function CoachSection({ title, count, children }: PropsWithChildren<{ title: string; count?: number }>) {
   const { colors } = useTheme();
@@ -26,7 +29,7 @@ export function CoachSection({ title, count, children }: PropsWithChildren<{ tit
   );
 }
 
-function Person({ name, caption }: { name: string; caption: string }) {
+export function Person({ name, caption }: { name: string; caption: string }) {
   const { colors } = useTheme();
   const initial = Array.from(name.trim())[0]?.toLocaleUpperCase() ?? '?';
   return (
@@ -39,6 +42,19 @@ function Person({ name, caption }: { name: string; caption: string }) {
         <Typography variant="caption" tone="muted">{caption}</Typography>
       </View>
     </View>
+  );
+}
+
+export function ProfilePerson({ user }: { user: PublicUser }) {
+  const role = roles.find(option => option.value === user.role)?.label;
+  const level = levels.find(option => option.value === user.level)?.label;
+  return <Person name={user.username} caption={[role, level].filter(Boolean).join(' · ')} />;
+}
+
+export function ProfileLink({ user }: { user: PublicUser }) {
+  return isProfileUsername(user.username) && (
+    <Button label="Открыть профиль" accessibilityLabel={`Открыть профиль: ${user.username}`}
+      href={profileHref(user.username)} variant="quiet" />
   );
 }
 
@@ -68,6 +84,42 @@ export function InvitationRow({ invitation, busy, error, respond, reload }: {
       </View>
       <FormMessage message={error} />
       {error && <View style={styles.actions}><Button label="Обновить список" variant="quiet" onPress={reload} /></View>}
+    </View>
+  );
+}
+
+const invitationLabels = {
+  PENDING: 'Ожидает ответа',
+  ACCEPTED: 'Принято',
+  DECLINED: 'Отклонено',
+  CANCELLED: 'Отменено',
+};
+
+export function StudentRow({ connection }: { connection: TrainerConnection }) {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.row, { borderTopColor: colors.line }]}>
+      <ProfilePerson user={connection.user} />
+      <View style={styles.actions}><ProfileLink user={connection.user} /></View>
+    </View>
+  );
+}
+
+export function OutgoingRow({ invitation, reload }: { invitation: OutgoingInvitation; reload: () => Promise<void> }) {
+  const { colors } = useTheme();
+  const { status, busy, error, cancel } = useCancelInvitation(invitation.id, reload);
+  const current = status ?? invitation.status;
+  const name = invitation.student?.username ?? 'Ученик недоступен';
+  return (
+    <View style={[styles.row, { borderTopColor: colors.line }]} accessibilityState={{ busy }}>
+      <Person name={name} caption={invitationLabels[current]} />
+      <View style={styles.actions}>
+        {invitation.student && <ProfileLink user={invitation.student} />}
+        {current === 'PENDING' && <Button label={busy ? 'Отменяем…' : 'Отменить приглашение'}
+          accessibilityLabel={`Отменить приглашение: ${name}`} disabled={busy} onPress={cancel} />}
+        {error && <Button label="Обновить список" variant="quiet" onPress={reload} />}
+      </View>
+      <FormMessage message={error} />
     </View>
   );
 }

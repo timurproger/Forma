@@ -3,6 +3,7 @@ import test from 'node:test';
 import { ApiClient, ApiError } from '../src/api/client.ts';
 import { coachApi, type Invitation, type InvitationAction, type TrainerConnection } from '../src/api/coach.ts';
 import { createInvitationResponder } from '../src/coach/actions.ts';
+import { isProfileUsername, profileHref, profileUrl } from '../src/coach/profileLinks.ts';
 
 const date = '2026-12-08T10:00:00Z';
 const coach = { id: 'trainer-1', username: 'CoachAnna', role: 'trainer', level: 'advanced' } as const;
@@ -144,5 +145,70 @@ test('401, 403, 404, 409 and network failures preserve the invitation and releas
     await respond(pending.id, 'decline');
     assert.equal(confirmations, 1);
     assert.equal(reloads, 1);
+  }
+});
+
+test('looks up a public profile by encoded username and keeps only public fields', async () => {
+  const calls: string[] = [];
+  const user = { id: 'student', username: 'Иван Student', role: 'student', level: 'beginner' };
+  const api = await authenticated(async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    calls.push(path);
+    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer access');
+    return path.endsWith('/missing')
+      ? Response.json({ detail: 'User not found' }, { status: 404 })
+      : Response.json({ ...user, email: 'private@example.test', access_token: 'private' });
+  });
+  assert.deepEqual(await api.profile(user.username), user);
+  await assert.rejects(api.profile('missing'), { status: 404 });
+  assert.deepEqual(calls, [
+    '/api/users/by-username/%D0%98%D0%B2%D0%B0%D0%BD%20Student', '/api/users/by-username/missing',
+  ]);
+});
+
+test('sends and cancels trainer invitations and reloads statuses and public student names', async () => {
+  const user = { ...coach, id: pending.student_id, role: 'student', username: 'StudentOne' };
+  const calls: string[] = [];
+  let invitation: Invitation | undefined;
+  const api = await authenticated(async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    calls.push(`${init?.method} ${path}`);
+    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer access');
+    if (path === '/api/trainer/students') return Response.json([{ ...connection, user }]);
+    if (path === `/api/users/${user.id}`) return Response.json(user);
+    if (path === '/api/trainer/invitations' && init?.method === 'POST') {
+      assert.deepEqual(JSON.parse(String(init.body)), { student_id: user.id });
+      if (invitation?.status === 'PENDING') return Response.json({ detail: 'Conflict' }, { status: 409 });
+      invitation = pending;
+      return Response.json(invitation, { status: 201 });
+    }
+    if (path === `/api/trainer/invitations/${pending.id}` && init?.method === 'DELETE') {
+      invitation = { ...pending, status: 'CANCELLED', responded_at: date };
+      return Response.json(invitation);
+    }
+    assert.equal(path, '/api/trainer/invitations');
+    return Response.json(invitation ? [invitation] : []);
+  });
+  assert.deepEqual(await api.outgoing(), []);
+  assert.equal((await api.send(user.id)).status, 'PENDING');
+  await assert.rejects(api.send(user.id), { status: 409 });
+  assert.deepEqual(await api.outgoingWithProfiles(), [{ ...pending, student: user }]);
+  assert.equal((await api.cancel(pending.id)).status, 'CANCELLED');
+  assert.equal((await api.outgoingWithProfiles())[0].status, 'CANCELLED');
+  assert.deepEqual(await api.students(), [{ ...connection, user }]);
+  assert.deepEqual(calls, [
+    'GET /api/trainer/invitations', 'POST /api/trainer/invitations', 'POST /api/trainer/invitations',
+    'GET /api/trainer/invitations', 'GET /api/users/student-1', 'DELETE /api/trainer/invitations/invite-1',
+    'GET /api/trainer/invitations', 'GET /api/users/student-1', 'GET /api/trainer/students',
+  ]);
+});
+
+test('profile links encode usernames and login return accepts only a profile segment', () => {
+  const username = 'Иван Smith?';
+  assert.equal(isProfileUsername(username), true);
+  assert.deepEqual(profileHref(username), { pathname: '/users/[username]', params: { username } });
+  assert.equal(profileUrl(username), 'https://forma.oryvanta.xyz/users/%D0%98%D0%B2%D0%B0%D0%BD%20Smith%3F');
+  for (const invalid of ['https://elsewhere.test', '../profile', '..', 'a\\b', '', ['user']]) {
+    assert.equal(isProfileUsername(invalid), false);
   }
 });
