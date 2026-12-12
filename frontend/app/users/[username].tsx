@@ -2,6 +2,7 @@ import { Redirect, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../src/auth/AuthProvider';
+import { studentAssignments } from '../../src/api/workoutPlanning';
 import { usePublicProfile, useTrainerInvitation } from '../../src/coach/hooks';
 import { ShareProfile } from '../../src/coach/ProfileShare';
 import { isProfileUsername } from '../../src/coach/profileLinks';
@@ -13,6 +14,7 @@ import { FormMessage } from '../../src/components/FormMessage';
 import { Header } from '../../src/components/Header';
 import { Screen } from '../../src/components/Screen';
 import { SessionLoading } from '../../src/components/SessionLoading';
+import { Typography } from '../../src/components/Typography';
 import { spacing } from '../../src/theme/tokens';
 import type { UserRole } from '../../src/types/auth';
 import { ResourceStatus } from '../../src/workouts/ui';
@@ -73,6 +75,15 @@ function SendInvitation({ studentId }: { studentId: string }) {
         <View style={styles.actions}>
           <Button label={busy ? 'Отправляем…' : 'Пригласить в ученики'} variant="primary"
             disabled={busy || availability.loading} onPress={send} />
+        </View>
+      )}
+      {state?.connected && !availability.loading && !availability.error && (
+        <View style={styles.content}>
+          <Typography variant="section" accessibilityRole="header">Назначенные тренировки</Typography>
+          <Typography variant="caption" tone="muted">{studentAssignments.reason}</Typography>
+          <View style={styles.actions}>
+            <Button href={{ pathname: '/workouts/assign', params: { studentId } }} label="Назначить тренировку" />
+          </View>
         </View>
       )}
     </View>

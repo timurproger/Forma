@@ -10,13 +10,13 @@ import { Screen } from '../../src/components/Screen';
 import { Typography } from '../../src/components/Typography';
 import { starterExercises } from '../../src/workouts/catalog';
 import { ExerciseDiagram } from '../../src/workouts/ExerciseDiagram';
-import { isEditable, measurementLabels, reorderSteps, statusLabels } from '../../src/workouts/data';
+import { isEditable, measurementLabels, reorderSteps, statusLabels, workoutDetailSection } from '../../src/workouts/data';
 import { ExercisePicker } from '../../src/workouts/ExercisePicker';
 import { ExerciseSets } from '../../src/workouts/ExerciseSets';
 import { useMutation, useResource, useWorkoutApi } from '../../src/workouts/hooks';
 import { starterSetDrafts, writeSetDrafts } from '../../src/workouts/setDraftStorage';
 import type { MeasurementType } from '../../src/types/workout';
-import { ConfirmAction, dateLabel, ResourceStatus, WorkoutForm, workoutStyles } from '../../src/workouts/ui';
+import { ConfirmAction, dateLabel, historyLink, ResourceStatus, WorkoutForm, workoutStyles } from '../../src/workouts/ui';
 
 export default function WorkoutScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -66,7 +66,8 @@ function Editor({ id }: { id: string }) {
       <Header title="Тренировка" />
       <View style={workoutStyles.stack}>
         <View style={workoutStyles.row}>
-          <Button href="/workouts" label="К списку тренировок" disabled={mutation.busy} />
+          <Button href={data?.workout.status === 'completed' ? historyLink : { pathname: '/workouts', params: { view: 'planned' } }}
+            label={data?.workout.status === 'completed' ? 'К истории' : 'К списку тренировок'} disabled={mutation.busy} />
         </View>
         <ResourceStatus loading={loading && !mutation.busy} error={error} reload={reload} />
         <FormMessage message={mutation.error} />
@@ -100,10 +101,13 @@ function Editor({ id }: { id: string }) {
               }} />
             )}
             <View style={workoutStyles.row}>
-              <Typography variant="section" accessibilityRole="header">Упражнения</Typography>
+              <Typography variant="section" accessibilityRole="header">{workoutDetailSection(data.workout)}</Typography>
               {editable && !catalog && <Button label="Добавить упражнение" variant="primary"
                 disabled={locked} onPress={() => setCatalog(true)} />}
             </View>
+            {data.workout.status === 'completed' && (
+              <Typography variant="caption" tone="muted">Сервер хранит один набор подходов. Здесь показаны значения, записанные к моменту завершения.</Typography>
+            )}
             {editable && catalog && (
               <ExercisePicker close={() => setCatalog(false)} add={async (exerciseId, type) => {
                 const item = await api.addItem(id, exerciseId);

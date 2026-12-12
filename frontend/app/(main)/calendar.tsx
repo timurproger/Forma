@@ -12,7 +12,7 @@ import { useTheme } from '../../src/theme/ThemeProvider';
 import { layout, radius, spacing } from '../../src/theme/tokens';
 import { localDay, monthFilters, workoutsByDay } from '../../src/workouts/data';
 import { useResource, useWorkoutApi } from '../../src/workouts/hooks';
-import { newWorkoutLink, ResourceStatus, WorkoutRow } from '../../src/workouts/ui';
+import { planWorkoutLink, ResourceStatus, WorkoutRow } from '../../src/workouts/ui';
 
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' });
@@ -121,7 +121,7 @@ function CalendarContent({ today }: { today: Date }) {
       </Card>
       <Card style={[styles.aside, wide && { width: 295 }]}>
         <Typography variant="section" accessibilityRole="header">{dayFormat.format(selected)}</Typography>
-        <Button href={newWorkoutLink(localDay(selected))} label="Создать тренировку на этот день" variant="primary" />
+        <Button href={planWorkoutLink(localDay(selected))} label="Добавить тренировку" variant="primary" />
         <ResourceStatus loading={loading} error={error} reload={reload} />
         {data && selectedWorkouts.length === 0 && !error && (
           <EmptyState title="Нет тренировок на этот день" message="Выбери другую дату или запланируй тренировку." />

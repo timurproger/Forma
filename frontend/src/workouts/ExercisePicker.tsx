@@ -9,16 +9,18 @@ import { Input } from '../components/Input';
 import { Typography } from '../components/Typography';
 import { useTheme } from '../theme/ThemeProvider';
 import type { Exercise, ExerciseDraft, MeasurementType } from '../types/workout';
-import { catalogEntries, filterCatalog, resolveExercise } from './catalog';
+import { catalogEntries, filterCatalog, resolveExercise, type CatalogEntry } from './catalog';
 import { measurementLabels } from './data';
 import { ExerciseDiagram } from './ExerciseDiagram';
 import { useMutation, useResource, useWorkoutApi } from './hooks';
 import { ResourceStatus, workoutStyles } from './ui';
 
-export function ExercisePicker({ add, close }: {
-  add: (id: string, type: MeasurementType) => Promise<void>;
+export function ExercisePicker({ add, selectDraft, close }: {
   close: () => void;
-}) {
+} & (
+  | { add: (id: string, type: MeasurementType) => Promise<void>; selectDraft?: never }
+  | { add?: never; selectDraft: (entry: CatalogEntry) => void }
+)) {
   const { colors } = useTheme();
   const { top } = useSafeAreaInsets();
   const api = useWorkoutApi();
@@ -41,6 +43,7 @@ export function ExercisePicker({ add, close }: {
   }
 
   async function attach(id: string, type: MeasurementType) {
+    if (!add) return;
     await add(id, type);
     close();
   }
@@ -81,8 +84,8 @@ export function ExercisePicker({ add, close }: {
               <Button label="Все группы" variant={group ? 'secondary' : 'primary'} disabled={busy} onPress={() => setGroup('')} />
               {groupChoices(group, setGroup)}
             </View>
-            <Button label="Создать своё упражнение" variant="primary" disabled={busy} onPress={() =>
-              changeDraft({ name: search.trim(), muscle_group: group, measurement_type: 'reps' })} />
+            {!selectDraft && <Button label="Создать своё упражнение" variant="primary" disabled={busy} onPress={() =>
+              changeDraft({ name: search.trim(), muscle_group: group, measurement_type: 'reps' })} />}
             {draft && (
               <View style={[workoutStyles.entry, { borderColor: colors.line }]}>
                 <ExerciseDiagram />
@@ -125,6 +128,11 @@ export function ExercisePicker({ add, close }: {
                 </View>
                 <Button label="Добавить" accessibilityLabel={`Добавить: ${name}`} disabled={busy}
                   onPress={() => void run(async () => {
+                    if (selectDraft) {
+                      selectDraft({ id, slug, name, muscle_group, measurement_type });
+                      close();
+                      return;
+                    }
                     if (id) return attach(id, measurement_type);
                     const result = await resolveExercise(api, { name, muscle_group, measurement_type }, true);
                     await attach(result.exercise.id, result.exercise.measurement_type);

@@ -1,6 +1,6 @@
 import type { ApiClient } from './client';
 import type {
-  Exercise, ExerciseDetail, ExerciseDraft, ExerciseFilters, ExerciseSet, SetDraft,
+  Exercise, ExerciseDetail, ExerciseDraft, ExerciseFilters, ExerciseSet, HistoryWorkout, SetDraft,
   Workout, WorkoutDraft, WorkoutExercise, WorkoutFilters, WorkoutStatus,
 } from '../types/workout';
 
@@ -51,9 +51,23 @@ export function workoutApi(client: Client) {
     return { workout: info, exercises };
   }
 
+  const list = (filters: WorkoutFilters = {}) => all<Workout>('/workouts/', filters);
+
+  async function history() {
+    const completed = await list({ status: 'completed' });
+    completed.sort((a, b) => Date.parse(b.completed_at ?? b.scheduled_at) -
+      Date.parse(a.completed_at ?? a.scheduled_at));
+    const rows: HistoryWorkout[] = [];
+    for (let offset = 0; offset < completed.length; offset += 8) {
+      rows.push(...await Promise.all(completed.slice(offset, offset + 8).map(async workout => ({
+        workout, exerciseCount: (await getItems(workout.id)).length,
+      }))));
+    }
+    return rows;
+  }
+
   return {
-    detail, getWorkout, getItems, getSets,
-    list: (filters: WorkoutFilters = {}) => all<Workout>('/workouts/', filters),
+    detail, getWorkout, getItems, getSets, list, history,
     upcoming: async (start: string) => (await page<Workout>('/workouts/', { status: 'planned', date_from: start }, 1))[0],
     catalog: (filters: ExerciseFilters) => all<Exercise>('/exercises/', filters),
     create: (body: WorkoutDraft) => client.request<Workout>('/workouts/', { method: 'POST', body }),

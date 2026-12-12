@@ -10,6 +10,7 @@ export type Workout = WorkoutDraft & {
   status: WorkoutStatus;
 };
 export type WorkoutFilters = { status?: WorkoutStatus; date_from?: string; date_to?: string };
+export type HistoryWorkout = { workout: Workout; exerciseCount: number };
 
 export type ExerciseDraft = { name: string; muscle_group: string; measurement_type: MeasurementType };
 export type Exercise = ExerciseDraft & { id: string };

@@ -15,7 +15,7 @@ export default function NewWorkoutScreen() {
 
   return (
     <Screen>
-      <Header title="Новая тренировка" />
+      <Header title="Разовая тренировка" />
       <View style={workoutStyles.stack}>
         <WorkoutForm day={date} busy={busy} onSave={draft => void run(async () => {
           const created = await api.create(draft);

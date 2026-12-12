@@ -188,3 +188,27 @@ test('moves adjacent exercises through unique positions without colliding', () =
   assert.equal(positions.get('other'), 0);
   assert.deepEqual(reorderSteps(entries, 0, -1), []);
 });
+
+test('history loads completed records only, counts exercises and sorts by actual completion', async () => {
+  const first: Workout = { ...workout, status: 'completed', completed_at: '2026-07-14T22:00:00Z' };
+  const last: Workout = { ...first, id: 'later', completed_at: '2026-07-16T22:00:00Z' };
+  await scenario([
+    { method: 'GET', path: '/workouts/?limit=100&offset=0&status=completed', response: [first, last] },
+    { method: 'GET', path: '/workouts/later/exercises/', response: [item, { ...item, id: 'second' }] },
+    { method: 'GET', path: itemsPath, response: [] },
+  ], async api => assert.deepEqual(await api.history(), [
+    { workout: last, exerciseCount: 2 },
+    { workout: first, exerciseCount: 0 },
+  ]));
+});
+
+test('history propagates backend errors and returns no rows when the server has no completed workouts', async () => {
+  const path = '/workouts/?limit=100&offset=0&status=completed';
+  await scenario([
+    { method: 'GET', path, status: 500 },
+    { method: 'GET', path, response: [] },
+  ], async api => {
+    await assert.rejects(api.history(), { status: 500 });
+    assert.deepEqual(await api.history(), []);
+  });
+});
