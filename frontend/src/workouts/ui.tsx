@@ -13,6 +13,9 @@ import { errorMessage } from './hooks';
 
 export const workoutLink = (id: string) => ({ pathname: '/workout' as const, params: { id } });
 export const newWorkoutLink = (date?: string) => ({ pathname: '/workouts/new' as const, params: { date } });
+export const planWorkoutLink = (date: string) => ({ pathname: '/workouts/plan' as const, params: { date } });
+export const templateDraftLink = (date?: string) => ({ pathname: '/workouts/template' as const, params: { date } });
+export const historyLink = { pathname: '/workouts' as const, params: { view: 'history' } };
 export const dateLabel = (iso: string) => new Date(iso).toLocaleString('ru-RU', {
   year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
 });
@@ -39,13 +42,16 @@ export function ResourceStatus({ loading, error, reload }: {
   );
 }
 
-export function WorkoutRow({ workout, date = workout.scheduled_at }: { workout: Workout; date?: string }) {
+export function WorkoutRow({ workout, date = workout.scheduled_at, exerciseCount }: {
+  workout: Workout; date?: string; exerciseCount?: number;
+}) {
   const { colors } = useTheme();
   return (
     <View style={[workoutStyles.entry, workoutStyles.row, { borderColor: colors.line }]}>
       <View style={workoutStyles.content}>
         <Typography variant="section">{workout.name}</Typography>
         <Typography variant="caption" tone="muted">{dateLabel(date)} · {statusLabels[workout.status]}</Typography>
+        {exerciseCount !== undefined && <Typography variant="caption" tone="muted">Упражнений: {exerciseCount}</Typography>}
       </View>
       <Button href={workoutLink(workout.id)} label="Открыть" accessibilityLabel={`Открыть: ${workout.name}`} icon="arrow" />
     </View>

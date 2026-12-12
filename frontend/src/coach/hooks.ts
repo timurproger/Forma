@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { coachApi, type Invitation } from '../api/coach';
 import { ApiError } from '../api/client';
+import { connectedStudent } from '../api/workoutPlanning';
 import { useAuth } from '../auth/AuthProvider';
 import { useMutation, useResource } from '../workouts/hooks';
 import { createInvitationResponder } from './actions';
@@ -64,13 +65,20 @@ export function useTrainerCoach() {
   return { students, invitations };
 }
 
+export function useConnectedStudent(studentId: string) {
+  const client = useCoachApi();
+  const load = useCallback(async () =>
+    connectedStudent('trainer', await client.students(), studentId) ?? null, [client, studentId]);
+  return useResource(load);
+}
+
 export function useTrainerInvitation(studentId: string) {
   const client = useCoachApi();
   const load = useCallback(async () => {
     const [invitations, students] = await Promise.all([client.outgoing(), client.students()]);
     return {
       pending: invitations.some(item => item.student_id === studentId && item.status === 'PENDING'),
-      connected: students.some(item => item.user.id === studentId),
+      connected: !!connectedStudent('trainer', students, studentId),
     };
   }, [client, studentId]);
   const availability = useResource(load);

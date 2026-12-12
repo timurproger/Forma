@@ -7,7 +7,7 @@ import { Input } from '../components/Input';
 import { Typography } from '../components/Typography';
 import { useTheme } from '../theme/ThemeProvider';
 import type { ExerciseDetail, MeasurementType, SetDraft } from '../types/workout';
-import { setMeasurementType, setPayload } from './data';
+import { setMeasurementType, setPayload, setSummary } from './data';
 import { errorMessage } from './hooks';
 import { newSetDraft, readSetDrafts, starterSetDrafts, writeSetDrafts, type LocalSetDraft, type SetFields } from './setDraftStorage';
 import { ConfirmAction, workoutStyles } from './ui';
@@ -17,7 +17,7 @@ const setTypes = [
   { value: 'time', label: 'Время + вес' },
 ] as const;
 
-function SetForm({ initial, number, busy, save, change, close }: {
+export function SetForm({ initial, number, busy, save, change, close }: {
   initial: SetFields; number: number; busy: boolean;
   save: (payload: SetDraft) => Promise<boolean>; change?: (fields: SetFields) => void; close: () => void;
 }) {
@@ -133,11 +133,7 @@ export function ExerciseSets({ entry, editable, busy, initialDraftType, save, re
         return (
           <View key={row.id} style={[workoutStyles.entry, { borderColor: colors.line }]}>
             <Typography variant="caption">
-              {row.set_number}. {[
-                row.repetitions != null && `${row.repetitions} повт.`,
-                row.duration_seconds != null && `${row.duration_seconds} сек.`,
-                row.weight_kg != null && `${row.weight_kg} кг`,
-              ].filter(Boolean).join(' · ')}
+              {setSummary(row)}
             </Typography>
             {editable && editing === row.id ? (
               <SetForm number={row.set_number} busy={busy} initial={{

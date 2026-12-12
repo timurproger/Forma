@@ -8,6 +8,18 @@ export const statusLabels: Record<WorkoutStatus, string> = {
 };
 export const measurementLabels: Record<MeasurementType, string> = { reps: 'Повторения', time: 'Время' };
 export const isEditable = (workout: Workout) => workout.status === 'planned';
+export const workoutDetailSection = (workout: Workout) =>
+  workout.status === 'completed' ? 'Записанные результаты' : 'Упражнения';
+
+export function setSummary(set: Pick<ExerciseSet, 'set_number' | 'weight_kg'> &
+  Partial<Pick<ExerciseSet, 'repetitions' | 'duration_seconds'>>) {
+  const values = [
+    set.repetitions != null && `${set.repetitions} повт.`,
+    set.duration_seconds != null && `${set.duration_seconds} сек.`,
+    set.weight_kg != null && `${set.weight_kg} кг`,
+  ].filter(Boolean);
+  return `${set.set_number}. ${values.join(' · ')}`;
+}
 export const localDay = (date: Date) => `${String(date.getFullYear()).padStart(4, '0')}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 export const localTime = (date: Date) => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 
