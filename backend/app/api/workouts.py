@@ -80,14 +80,14 @@ async def update_workout(
     session: Session,
     user: AuthenticatedUser,
 ):
-    return await WorkoutService.update(session, user.id, workout_id, data)
+    return await WorkoutService.update(session, user, workout_id, data)
 
 
 @router.delete("/{workout_id}", status_code=204)
 async def delete_workout(
     workout_id: UUID, session: Session, user: AuthenticatedUser
 ):
-    await WorkoutService.delete(session, user.id, workout_id)
+    await WorkoutService.delete(session, user, workout_id)
 
 
 @router.post("/{workout_id}/complete", response_model=WorkoutRead)

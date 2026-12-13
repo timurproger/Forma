@@ -6,15 +6,22 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.models.planned_exercise_set import PlannedExerciseSet
+from backend.app.models.user import User
 from backend.app.models.workout import Workout, WorkoutStatus
 from backend.app.models.workout_exercise import WorkoutExercise
+from backend.app.repositories.exercise_set import ExerciseSetRepository
 from backend.app.repositories.workout_exercise import WorkoutExerciseRepository
 from backend.app.schemas.workout_exercise import (
     MAX_POSITION,
     WorkoutExerciseCreate,
     WorkoutExerciseUpdate,
 )
-from backend.app.services.workout import WorkoutService, write_transaction
+from backend.app.services.workout import (
+    WorkoutService,
+    _workout_for_management,
+    write_transaction,
+)
 
 POSITION_CONFLICT = "Exercise position already exists in this workout"
 
@@ -59,15 +66,13 @@ class WorkoutExerciseService:
     @staticmethod
     async def create(
         session: AsyncSession,
-        user_id: UUID,
+        actor: User,
         workout_id: UUID,
         data: WorkoutExerciseCreate,
     ) -> WorkoutExercise:
         async with unique_transaction(session, POSITION_CONFLICT):
             # Workouts uses the same row lock when completing or cancelling.
-            workout = await WorkoutService.get_by_id(
-                session, user_id, workout_id, for_update=True
-            )
+            workout = await _workout_for_management(session, actor, workout_id)
             require_planned(workout)
             if (
                 await WorkoutExerciseRepository.get_catalog_id(
@@ -93,6 +98,7 @@ class WorkoutExerciseService:
                 exercise_id=data.exercise_id,
                 position=position,
                 notes=data.notes,
+                planned_sets=[PlannedExerciseSet(**plan.model_dump()) for plan in data.planned_sets],
             )
             await WorkoutExerciseRepository.create(session, item)
         return item
@@ -100,30 +106,38 @@ class WorkoutExerciseService:
     @staticmethod
     async def update(
         session: AsyncSession,
-        user_id: UUID,
+        actor: User,
         workout_id: UUID,
         item_id: UUID,
         data: WorkoutExerciseUpdate,
     ) -> WorkoutExercise:
         async with unique_transaction(session, POSITION_CONFLICT):
-            workout = await WorkoutService.get_by_id(
-                session, user_id, workout_id, for_update=True
-            )
+            workout = await _workout_for_management(session, actor, workout_id)
             item = await WorkoutExerciseService.get_item(session, workout_id, item_id)
             require_planned(workout)
-            await WorkoutExerciseRepository.update(
-                session, item, data.model_dump(exclude_unset=True)
-            )
+            changes = data.model_dump(exclude_unset=True, exclude={"planned_sets"})
+            await WorkoutExerciseRepository.update(session, item, changes)
+            if "planned_sets" in data.model_fields_set:
+                await WorkoutExerciseRepository.replace_planned_sets(
+                    session,
+                    item.id,
+                    [
+                        PlannedExerciseSet(workout_exercise_id=item.id, **plan.model_dump())
+                        for plan in data.planned_sets
+                    ],
+                )
         return item
 
     @staticmethod
     async def delete(
-        session: AsyncSession, user_id: UUID, workout_id: UUID, item_id: UUID
+        session: AsyncSession, actor: User, workout_id: UUID, item_id: UUID
     ) -> None:
         async with write_transaction(session):
-            workout = await WorkoutService.get_by_id(
-                session, user_id, workout_id, for_update=True
-            )
+            workout = await _workout_for_management(session, actor, workout_id)
             item = await WorkoutExerciseService.get_item(session, workout_id, item_id)
             require_planned(workout)
+            if workout.user_id != actor.id and await ExerciseSetRepository.has_results(
+                session, workout.id, item.id
+            ):
+                raise HTTPException(409, "Workout exercise has recorded results")
             await WorkoutExerciseRepository.delete(session, item)

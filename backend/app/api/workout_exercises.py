@@ -25,7 +25,7 @@ async def create_workout_exercise(
     session: Session,
     user: AuthenticatedUser,
 ):
-    return await WorkoutExerciseService.create(session, user.id, workout_id, data)
+    return await WorkoutExerciseService.create(session, user, workout_id, data)
 
 
 @router.get("/", response_model=list[WorkoutExerciseRead])
@@ -44,7 +44,7 @@ async def update_workout_exercise(
     user: AuthenticatedUser,
 ):
     return await WorkoutExerciseService.update(
-        session, user.id, workout_id, item_id, data
+        session, user, workout_id, item_id, data
     )
 
 
@@ -52,4 +52,4 @@ async def update_workout_exercise(
 async def delete_workout_exercise(
     workout_id: UUID, item_id: UUID, session: Session, user: AuthenticatedUser
 ):
-    await WorkoutExerciseService.delete(session, user.id, workout_id, item_id)
+    await WorkoutExerciseService.delete(session, user, workout_id, item_id)
