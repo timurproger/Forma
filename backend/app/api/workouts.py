@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 
+from backend.app.schemas.workout_planning import WorkoutFromTemplateCreate
 from backend.app.core.dependencies import Session, require_authenticated
 from backend.app.models.user import User
 from backend.app.schemas.workout import (
@@ -22,6 +23,22 @@ async def create_workout(
     data: WorkoutCreate, session: Session, user: AuthenticatedUser
 ):
     return await WorkoutService.create(session, user.id, data)
+
+@router.post(
+    "/from-template",
+    response_model=WorkoutRead,
+    status_code=201,
+)
+async def create_workout_from_template(
+    data: WorkoutFromTemplateCreate,
+    session: Session,
+    user: AuthenticatedUser,
+):
+    return await WorkoutService.create_from_template(
+        session=session,
+        user_id=user.id,
+        data=data,
+    )
 
 
 @router.get("/", response_model=list[WorkoutRead])

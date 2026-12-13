@@ -5,6 +5,12 @@ from datetime import datetime
 
 from sqlalchemy import DateTime, Enum, ForeignKey, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from backend.app.models.user import User
+    from backend.app.models.workout_template import WorkoutTemplate
+    from backend.app.models.workout_exercise import WorkoutExercise
 
 from backend.app.db.base import Base
 
@@ -53,9 +59,31 @@ class Workout(Base):
 
     user: Mapped["User"] = relationship(
         back_populates="workouts",
+        foreign_keys=[user_id],
     )
 
     exercises: Mapped[list["WorkoutExercise"]] = relationship(
         back_populates="workout",
         cascade="all, delete-orphan",
+    )
+    template_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("workout_templates.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    assigned_by_trainer_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    template: Mapped["WorkoutTemplate | None"] = relationship(
+        foreign_keys=[template_id],
+    )
+
+    assigned_by_trainer: Mapped["User | None"] = relationship(
+        foreign_keys=[assigned_by_trainer_id],
     )

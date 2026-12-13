@@ -12,6 +12,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.db.base import Base
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from backend.app.models.planned_exercise_set import PlannedExerciseSet
 
 class WorkoutExercise(Base):
     __tablename__ = "workout_exercises"
@@ -57,4 +61,10 @@ class WorkoutExercise(Base):
     sets: Mapped[list["ExerciseSet"]] = relationship(
         back_populates="workout_exercise",
         cascade="all, delete-orphan",
+    )
+
+    planned_sets: Mapped[list["PlannedExerciseSet"]] = relationship(
+        back_populates="workout_exercise",
+        cascade="all, delete-orphan",
+        order_by="PlannedExerciseSet.set_number",
     )
