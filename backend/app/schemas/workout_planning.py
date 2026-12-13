@@ -10,3 +10,4 @@ class WorkoutFromTemplateCreate(BaseModel):
 
     template_id: UUID
     scheduled_at: ScheduledDateTime
+    user_id: UUID | None = None

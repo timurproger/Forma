@@ -9,7 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.app.models import WorkoutExercise, PlannedExerciseSet, WorkoutTemplate, WorkoutTemplateExercise
+from backend.app.models.user import User, UserRole
 from backend.app.models.workout import Workout, WorkoutStatus
+from backend.app.repositories.trainer import TrainerRepository
 from backend.app.repositories.workout import WorkoutRepository
 from backend.app.schemas.workout import (
     WorkoutCreate,
@@ -27,6 +29,21 @@ async def write_transaction(session: AsyncSession):
     except Exception:
         await session.rollback()
         raise
+
+
+async def _workout_target(
+    session: AsyncSession, actor: User, target_user_id: UUID | None
+) -> UUID:
+    if target_user_id is None or target_user_id == actor.id:
+        return actor.id
+    if actor.role == UserRole.TRAINER:
+        repository = TrainerRepository(session)
+        connection = await repository.get_connection(actor.id, target_user_id, for_update=True)
+        if connection is not None:
+            target = await repository.get_user(target_user_id)
+            if target is not None and target.role == UserRole.STUDENT:
+                return target.id
+    raise HTTPException(422, "Workout can only be assigned to a connected student")
 
 
 class WorkoutService:
@@ -61,16 +78,18 @@ class WorkoutService:
 
     @staticmethod
     async def create(
-        session: AsyncSession, user_id: UUID, data: WorkoutCreate
+        session: AsyncSession, actor: User, data: WorkoutCreate
     ) -> Workout:
-        workout = Workout(
-            user_id=user_id,
-            created_by_id=user_id,
-            name=data.name,
-            scheduled_at=data.scheduled_at,
-            status=WorkoutStatus.PLANNED,
-        )
+        actor_id = actor.id
         async with write_transaction(session):
+            target_user_id = await _workout_target(session, actor, data.user_id)
+            workout = Workout(
+                user_id=target_user_id,
+                created_by_id=actor_id,
+                name=data.name,
+                scheduled_at=data.scheduled_at,
+                status=WorkoutStatus.PLANNED,
+            )
             await WorkoutRepository.create(session, workout)
         return workout
 
@@ -138,83 +157,85 @@ class WorkoutService:
     @staticmethod
     async def create_from_template(
         session: AsyncSession,
-        user_id: UUID,
+        actor: User,
         data: WorkoutFromTemplateCreate,
     ) -> Workout:
-        statement = (
-            select(WorkoutTemplate)
-            .where(
-                WorkoutTemplate.id == data.template_id,
-                WorkoutTemplate.user_id == user_id,
-            )
-            .options(
-                selectinload(WorkoutTemplate.exercises)
-                .selectinload(WorkoutTemplateExercise.sets)
-            )
-        )
-
-        template = await session.scalar(statement)
-
-        if template is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Workout template not found",
+        actor_id = actor.id
+        async with write_transaction(session):
+            target_user_id = await _workout_target(session, actor, data.user_id)
+            statement = (
+                select(WorkoutTemplate)
+                .where(
+                    WorkoutTemplate.id == data.template_id,
+                    WorkoutTemplate.user_id == actor_id,
+                )
+                .options(
+                    selectinload(WorkoutTemplate.exercises)
+                    .selectinload(WorkoutTemplateExercise.sets)
+                )
             )
 
-        workout = Workout(
-            user_id=user_id,
-            created_by_id=user_id,
-            template_id=template.id,
-            name=template.name,
-            scheduled_at=data.scheduled_at,
-            status=WorkoutStatus.PLANNED,
-        )
+            template = await session.scalar(statement)
 
-        for template_exercise in sorted(
-            template.exercises,
-            key=lambda item: item.position,
-        ):
-            workout_exercise = WorkoutExercise(
-                exercise_id=template_exercise.exercise_id,
-                position=template_exercise.position,
-            )
-
-            for template_set in sorted(
-                template_exercise.sets,
-                key=lambda item: item.set_number,
-            ):
-                # These constraints currently differ between
-                # template sets and planned exercise sets.
-                if (
-                    template_set.repetitions is not None
-                    and template_set.repetitions <= 0
-                ):
-                    raise HTTPException(
-                        status_code=422,
-                        detail="Template contains invalid planned repetitions",
-                    )
-
-                if (
-                    template_set.repetitions is None
-                    and template_set.duration_seconds is None
-                ):
-                    raise HTTPException(
-                        status_code=422,
-                        detail="Template contains an empty planned set",
-                    )
-
-                workout_exercise.planned_sets.append(
-                    PlannedExerciseSet(
-                        set_number=template_set.set_number,
-                        repetitions=template_set.repetitions,
-                        weight_kg=template_set.weight_kg,
-                        duration_seconds=template_set.duration_seconds,
-                    )
+            if template is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Workout template not found",
                 )
 
-            workout.exercises.append(workout_exercise)
+            workout = Workout(
+                user_id=target_user_id,
+                created_by_id=actor_id,
+                template_id=template.id,
+                name=template.name,
+                scheduled_at=data.scheduled_at,
+                status=WorkoutStatus.PLANNED,
+            )
 
-        async with write_transaction(session):
+            for template_exercise in sorted(
+                template.exercises,
+                key=lambda item: item.position,
+            ):
+                workout_exercise = WorkoutExercise(
+                    exercise_id=template_exercise.exercise_id,
+                    position=template_exercise.position,
+                )
+
+                for template_set in sorted(
+                    template_exercise.sets,
+                    key=lambda item: item.set_number,
+                ):
+                    # These constraints currently differ between
+                    # template sets and planned exercise sets.
+                    if (
+                        template_set.repetitions is not None
+                        and template_set.repetitions <= 0
+                    ):
+                        raise HTTPException(
+                            status_code=422,
+                            detail="Template contains invalid planned repetitions",
+                        )
+
+                    if (
+                        template_set.repetitions is None
+                        and template_set.duration_seconds is None
+                    ):
+                        raise HTTPException(
+                            status_code=422,
+                            detail="Template contains an empty planned set",
+                        )
+
+                    workout_exercise.planned_sets.append(
+                        PlannedExerciseSet(
+                            set_number=template_set.set_number,
+                            repetitions=template_set.repetitions,
+                            weight_kg=template_set.weight_kg,
+                            duration_seconds=template_set.duration_seconds,
+                        )
+                    )
+
+                workout.exercises.append(workout_exercise)
+
             await WorkoutRepository.create(session, workout)
 
         return workout

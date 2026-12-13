@@ -23,7 +23,7 @@ AuthenticatedUser = Annotated[User, Depends(require_authenticated)]
 async def create_workout(
     data: WorkoutCreate, session: Session, user: AuthenticatedUser
 ):
-    return await WorkoutService.create(session, user.id, data)
+    return await WorkoutService.create(session, user, data)
 
 @router.post(
     "/from-template",
@@ -37,7 +37,7 @@ async def create_workout_from_template(
 ):
     return await WorkoutService.create_from_template(
         session=session,
-        user_id=user.id,
+        actor=user,
         data=data,
     )
 
@@ -62,6 +62,15 @@ async def get_workout(
         user.id,
         workout_id,
     )
+
+
+@router.get("/{workout_id}/detail", response_model=WorkoutDetailRead)
+async def get_workout_detail(
+    workout_id: UUID,
+    session: Session,
+    user: AuthenticatedUser,
+):
+    return await WorkoutService.get_detail(session, user.id, workout_id)
 
 
 @router.patch("/{workout_id}", response_model=WorkoutRead)
