@@ -6,6 +6,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.workout import Workout, WorkoutStatus
+from sqlalchemy.orm import selectinload
+from backend.app.models.workout_exercise import WorkoutExercise
 
 
 class WorkoutRepository:
@@ -68,3 +70,28 @@ class WorkoutRepository:
     async def delete(session: AsyncSession, workout: Workout) -> None:
         # Keep the model's cascades for exercises and sets.
         await session.delete(workout)
+
+
+    @staticmethod
+    async def get_detail(
+        session: AsyncSession,
+        user_id: UUID,
+        workout_id: UUID,
+    ) -> Workout | None:
+        statement = (
+            select(Workout)
+            .where(
+                Workout.id == workout_id,
+                Workout.user_id == user_id,
+            )
+            .options(
+                selectinload(Workout.exercises)
+                .selectinload(WorkoutExercise.planned_sets),
+
+                selectinload(Workout.exercises)
+                .selectinload(WorkoutExercise.sets),
+            )
+        )
+
+        return await session.scalar(statement)
+

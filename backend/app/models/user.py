@@ -62,4 +62,5 @@ class User(Base):
 
     workouts: Mapped[list["Workout"]] = relationship(
         back_populates="user",
+        foreign_keys="Workout.user_id",
     )

@@ -81,13 +81,16 @@ class TrainerRepository:
         self,
         trainer_id: uuid.UUID,
         student_id: uuid.UUID,
+        *,
+        for_update: bool = False,
     ) -> TrainerStudent | None:
-        return await self.session.scalar(
-            select(TrainerStudent).where(
-                TrainerStudent.trainer_id == trainer_id,
-                TrainerStudent.student_id == student_id,
-            )
+        statement = select(TrainerStudent).where(
+            TrainerStudent.trainer_id == trainer_id,
+            TrainerStudent.student_id == student_id,
         )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self.session.scalar(statement)
 
     async def list_trainers(
         self,

@@ -6,6 +6,8 @@ from backend.app.models.workout_exercise import WorkoutExercise
 from backend.app.models.exercise_set import ExerciseSet
 from backend.app.models.trainer_invitation import TrainerInvitation, InvitationStatus
 from backend.app.models.trainer_student import TrainerStudent
+from backend.app.models.workout_template import WorkoutTemplate, WorkoutTemplateExercise, WorkoutTemplateSet
+from backend.app.models.planned_exercise_set import PlannedExerciseSet
 
 __all__ = [
     "User",
@@ -20,4 +22,8 @@ __all__ = [
     "TrainerInvitation",
     "InvitationStatus",
     "TrainerStudent",
+    "WorkoutTemplate",
+    "WorkoutTemplateExercise",
+    "WorkoutTemplateSet",
+    "PlannedExerciseSet",
 ]

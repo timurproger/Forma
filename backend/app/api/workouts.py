@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 
+from backend.app.schemas.workout_planning import WorkoutFromTemplateCreate
 from backend.app.core.dependencies import Session, require_authenticated
 from backend.app.models.user import User
 from backend.app.schemas.workout import (
@@ -11,6 +12,7 @@ from backend.app.schemas.workout import (
     WorkoutRead,
     WorkoutUpdate,
 )
+from backend.app.schemas.workout_detail import WorkoutDetailRead
 from backend.app.services.workout import WorkoutService
 
 router = APIRouter(prefix="/workouts", tags=["workouts"])
@@ -21,7 +23,23 @@ AuthenticatedUser = Annotated[User, Depends(require_authenticated)]
 async def create_workout(
     data: WorkoutCreate, session: Session, user: AuthenticatedUser
 ):
-    return await WorkoutService.create(session, user.id, data)
+    return await WorkoutService.create(session, user, data)
+
+@router.post(
+    "/from-template",
+    response_model=WorkoutRead,
+    status_code=201,
+)
+async def create_workout_from_template(
+    data: WorkoutFromTemplateCreate,
+    session: Session,
+    user: AuthenticatedUser,
+):
+    return await WorkoutService.create_from_template(
+        session=session,
+        actor=user,
+        data=data,
+    )
 
 
 @router.get("/", response_model=list[WorkoutRead])
@@ -35,9 +53,24 @@ async def list_workouts(
 
 @router.get("/{workout_id}", response_model=WorkoutRead)
 async def get_workout(
-    workout_id: UUID, session: Session, user: AuthenticatedUser
+    workout_id: UUID,
+    session: Session,
+    user: AuthenticatedUser,
 ):
-    return await WorkoutService.get_by_id(session, user.id, workout_id)
+    return await WorkoutService.get_by_id(
+        session,
+        user.id,
+        workout_id,
+    )
+
+
+@router.get("/{workout_id}/detail", response_model=WorkoutDetailRead)
+async def get_workout_detail(
+    workout_id: UUID,
+    session: Session,
+    user: AuthenticatedUser,
+):
+    return await WorkoutService.get_detail(session, user.id, workout_id)
 
 
 @router.patch("/{workout_id}", response_model=WorkoutRead)

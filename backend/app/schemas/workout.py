@@ -53,6 +53,7 @@ class WorkoutCreate(BaseModel):
 
     name: WorkoutName
     scheduled_at: ScheduledDateTime
+    user_id: UUID | None = None
 
 
 class WorkoutUpdate(BaseModel):
