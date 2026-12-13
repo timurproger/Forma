@@ -12,6 +12,7 @@ from backend.app.schemas.workout import (
     WorkoutRead,
     WorkoutUpdate,
 )
+from backend.app.schemas.workout_detail import WorkoutDetailRead
 from backend.app.services.workout import WorkoutService
 
 router = APIRouter(prefix="/workouts", tags=["workouts"])
@@ -52,9 +53,15 @@ async def list_workouts(
 
 @router.get("/{workout_id}", response_model=WorkoutRead)
 async def get_workout(
-    workout_id: UUID, session: Session, user: AuthenticatedUser
+    workout_id: UUID,
+    session: Session,
+    user: AuthenticatedUser,
 ):
-    return await WorkoutService.get_by_id(session, user.id, workout_id)
+    return await WorkoutService.get_by_id(
+        session,
+        user.id,
+        workout_id,
+    )
 
 
 @router.patch("/{workout_id}", response_model=WorkoutRead)

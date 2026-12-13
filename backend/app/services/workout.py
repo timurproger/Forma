@@ -216,3 +216,36 @@ class WorkoutService:
             await WorkoutRepository.create(session, workout)
 
         return workout
+
+
+    @staticmethod
+    async def get_detail(
+        session: AsyncSession,
+        user_id: UUID,
+        workout_id: UUID,
+    ) -> Workout:
+        workout = await WorkoutRepository.get_detail(
+            session=session,
+            user_id=user_id,
+            workout_id=workout_id,
+        )
+
+        if workout is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Workout not found",
+            )
+
+        workout.exercises.sort(
+            key=lambda exercise: exercise.position
+        )
+
+        for exercise in workout.exercises:
+            exercise.planned_sets.sort(
+                key=lambda item: item.set_number
+            )
+            exercise.sets.sort(
+                key=lambda item: item.set_number
+            )
+
+        return workout

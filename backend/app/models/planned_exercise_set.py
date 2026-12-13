@@ -33,7 +33,7 @@ class PlannedExerciseSet(Base):
             name="ck_planned_set_number",
         ),
         CheckConstraint(
-            "repetitions IS NULL OR repetitions > 0",
+            "repetitions IS NULL OR repetitions >= 0",
             name="ck_planned_set_repetitions",
         ),
         CheckConstraint(
@@ -43,10 +43,6 @@ class PlannedExerciseSet(Base):
         CheckConstraint(
             "weight_kg IS NULL OR weight_kg >= 0",
             name="ck_planned_set_weight",
-        ),
-        CheckConstraint(
-            "repetitions IS NOT NULL OR duration_seconds IS NOT NULL",
-            name="ck_planned_set_measurement",
         ),
     )
 
