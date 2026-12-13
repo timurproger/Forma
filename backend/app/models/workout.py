@@ -73,9 +73,9 @@ class Workout(Base):
         index=True,
     )
 
-    assigned_by_trainer_id: Mapped[uuid.UUID | None] = mapped_column(
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
+        ForeignKey("users.id", name="fk_workouts_created_by_id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )
@@ -84,6 +84,6 @@ class Workout(Base):
         foreign_keys=[template_id],
     )
 
-    assigned_by_trainer: Mapped["User | None"] = relationship(
-        foreign_keys=[assigned_by_trainer_id],
+    created_by: Mapped["User | None"] = relationship(
+        foreign_keys=[created_by_id],
     )

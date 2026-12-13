@@ -37,6 +37,6 @@ class WorkoutExerciseRead(BaseModel):
 
 class WorkoutDetailRead(WorkoutRead):
     template_id: UUID | None
-    assigned_by_trainer_id: UUID | None
+    created_by_id: UUID | None
 
     exercises: list[WorkoutExerciseRead]

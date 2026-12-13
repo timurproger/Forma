@@ -65,6 +65,7 @@ class WorkoutService:
     ) -> Workout:
         workout = Workout(
             user_id=user_id,
+            created_by_id=user_id,
             name=data.name,
             scheduled_at=data.scheduled_at,
             status=WorkoutStatus.PLANNED,
@@ -162,6 +163,7 @@ class WorkoutService:
 
         workout = Workout(
             user_id=user_id,
+            created_by_id=user_id,
             template_id=template.id,
             name=template.name,
             scheduled_at=data.scheduled_at,
