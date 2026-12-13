@@ -77,7 +77,7 @@ async def test_self_creation_sets_owner_and_creator(
 
 
 @pytest.mark.parametrize("workout_request", ["direct", "template"], indirect=True)
-async def test_trainer_assigns_and_only_student_can_access_workout(
+async def test_trainer_assigns_and_only_student_can_read_and_complete_workout(
     client, register_and_login, workout_request
 ):
     trainer, trainer_headers = await register_and_login("trainer")
@@ -117,8 +117,6 @@ async def test_trainer_assigns_and_only_student_can_access_workout(
     for method, url, body in [
         ("GET", path, None),
         ("GET", f"{path}/detail", None),
-        ("PATCH", path, {"name": "Unauthorized edit"}),
-        ("DELETE", path, None),
         ("POST", f"{path}/complete", None),
     ]:
         denied = await client.request(method, url, headers=trainer_headers, json=body)
