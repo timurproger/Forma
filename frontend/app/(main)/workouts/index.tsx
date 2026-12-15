@@ -9,8 +9,9 @@ import { EmptyState } from '../../../src/components/EmptyState';
 import { Header } from '../../../src/components/Header';
 import { Screen } from '../../../src/components/Screen';
 import { Typography } from '../../../src/components/Typography';
-import { useResource, useWorkoutApi } from '../../../src/workouts/hooks';
-import { newWorkoutLink, ResourceStatus, templateDraftLink, WorkoutRow, workoutStyles } from '../../../src/workouts/ui';
+import { useMutation, useResource, useWorkoutApi } from '../../../src/workouts/hooks';
+import { ConfirmAction, newWorkoutLink, ResourceStatus, templateDraftLink, WorkoutRow, workoutStyles } from '../../../src/workouts/ui';
+import { FormMessage } from '../../../src/components/FormMessage';
 
 const views = [
   { value: 'library', label: 'Мои тренировки' },
@@ -32,7 +33,7 @@ function Workouts({ initial, day }: { initial: WorkoutView; day?: string }) {
       <Header title="Тренировки" />
       <View style={workoutStyles.stack}>
         <ChoiceField<WorkoutView> label="Раздел" options={views} value={view} onChange={setView} />
-        {view === 'library' && (
+        {view === 'library' && (day ? (
           <Card style={workoutStyles.fields}>
             <EmptyState title="Библиотека пока недоступна" message={workoutLibrary.reason} />
             <View style={workoutStyles.row}>
@@ -40,11 +41,49 @@ function Workouts({ initial, day }: { initial: WorkoutView; day?: string }) {
               <Button href={newWorkoutLink(day)} label="Создать разовую тренировку" />
             </View>
           </Card>
-        )}
+        ) : <Library />)}
         {view === 'planned' && <ScheduledWorkouts />}
         {view === 'history' && <History />}
       </View>
     </Screen>
+  );
+}
+
+function Library() {
+  const api = useWorkoutApi();
+  const { data, error, loading, reload } = useResource(api.listTemplates);
+  const mutation = useMutation();
+  return (
+    <>
+      <View style={workoutStyles.row}>
+        <Button href={templateDraftLink()} label="Создать шаблон" variant="primary" />
+        <Button href={newWorkoutLink()} label="Создать разовую тренировку" />
+      </View>
+      <ResourceStatus loading={loading} error={error} reload={reload} />
+      <FormMessage message={mutation.error} />
+      {!loading && !error && data?.length === 0 && (
+        <EmptyState title="Библиотека пуста" message="Создай шаблон с упражнениями и плановыми подходами." />
+      )}
+      {data?.map(template => (
+        <Card key={template.id} style={workoutStyles.fields}>
+          <Typography variant="section">{template.name}</Typography>
+          <Typography variant="caption" tone="muted">
+            Упражнений: {template.exercises.length} · Подходов: {
+              template.exercises.reduce((total, item) => total + item.sets.length, 0)
+            }
+          </Typography>
+          <View style={workoutStyles.row}>
+            <Button href={{ pathname: '/workouts/template', params: { id: template.id } }} label="Открыть"
+              accessibilityLabel={`Открыть шаблон: ${template.name}`} disabled={mutation.busy} />
+            <ConfirmAction label="Удалить шаблон" question={`Удалить шаблон «${template.name}»?`}
+              disabled={mutation.busy || loading} onConfirm={() => mutation.run(async () => {
+                await api.removeTemplate(template.id);
+                await reload();
+              })} />
+          </View>
+        </Card>
+      ))}
+    </>
   );
 }
 

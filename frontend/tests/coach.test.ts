@@ -212,3 +212,23 @@ test('profile links encode usernames and login return accepts only a profile seg
     assert.equal(isProfileUsername(invalid), false);
   }
 });
+
+test('loads student plans through the trainer endpoint and rejects access after disconnection', async () => {
+  const plan = {
+    id: 'plan', user_id: 'student', created_by_id: 'trainer-1', template_id: 'template',
+    name: 'Интервалы', scheduled_at: date, status: 'planned',
+    exercises: [{ id: 'item', exercise_id: 'exercise', position: 0, notes: null,
+      planned_sets: [{ id: 'plan-set', set_number: 1, duration_seconds: 45, repetitions: null, weight_kg: null }],
+    }],
+  };
+  let connected = true;
+  const api = await authenticated(async (url, init) => {
+    assert.equal(url, 'http://127.0.0.1:8000/api/trainer/students/student/workouts');
+    assert.equal(init?.method, 'GET');
+    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer access');
+    return connected ? Response.json([plan]) : Response.json({}, { status: 404 });
+  });
+  assert.deepEqual(await api.studentWorkoutPlans('student'), [plan]);
+  connected = false;
+  await assert.rejects(api.studentWorkoutPlans('student'), { status: 404 });
+});

@@ -1,4 +1,4 @@
-import type { ExerciseSet, MeasurementType, SetDraft, Workout, WorkoutExercise, WorkoutStatus } from '../types/workout';
+import type { ExerciseSet, MeasurementType, SetDraft, Workout, WorkoutExercise, WorkoutSetRead, WorkoutStatus } from '../types/workout';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 const MAX_INTEGER = 2_147_483_647;
@@ -63,7 +63,15 @@ export function completionSummary(workouts: Workout[], now: Date) {
   };
 }
 
-export function setMeasurementType(set: ExerciseSet, preferred: MeasurementType): MeasurementType {
+export function exerciseSetRows(plan: WorkoutSetRead[], facts: WorkoutSetRead[], draftNumbers: number[]) {
+  const planned = new Map(plan.map(set => [set.set_number, set]));
+  const recorded = new Map(facts.map(set => [set.set_number, set]));
+  return [...new Set([...planned.keys(), ...recorded.keys(), ...draftNumbers])]
+    .sort((a, b) => a - b)
+    .map(number => ({ number, plan: planned.get(number), fact: recorded.get(number) }));
+}
+
+export function setMeasurementType(set: WorkoutSetRead, preferred: MeasurementType): MeasurementType {
   if (set.repetitions != null && set.duration_seconds == null) return 'reps';
   if (set.duration_seconds != null && set.repetitions == null) return 'time';
   return preferred;

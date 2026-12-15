@@ -105,9 +105,6 @@ function Editor({ id }: { id: string }) {
               {editable && !catalog && <Button label="Добавить упражнение" variant="primary"
                 disabled={locked} onPress={() => setCatalog(true)} />}
             </View>
-            {data.workout.status === 'completed' && (
-              <Typography variant="caption" tone="muted">Сервер хранит один набор подходов. Здесь показаны значения, записанные к моменту завершения.</Typography>
-            )}
             {editable && catalog && (
               <ExercisePicker close={() => setCatalog(false)} add={async (exerciseId, type) => {
                 const item = await api.addItem(id, exerciseId);

@@ -3,7 +3,7 @@ import { coachApi, type Invitation } from '../api/coach';
 import { ApiError } from '../api/client';
 import { connectedStudent } from '../api/workoutPlanning';
 import { useAuth } from '../auth/AuthProvider';
-import { useMutation, useResource } from '../workouts/hooks';
+import { useMutation, useResource, useWorkoutApi } from '../workouts/hooks';
 import { createInvitationResponder } from './actions';
 
 function useCoachApi() {
@@ -69,6 +69,25 @@ export function useConnectedStudent(studentId: string) {
   const client = useCoachApi();
   const load = useCallback(async () =>
     connectedStudent('trainer', await client.students(), studentId) ?? null, [client, studentId]);
+  return useResource(load);
+}
+
+export function useStudentWorkoutPlans(studentId: string) {
+  const client = useCoachApi();
+  const workouts = useWorkoutApi();
+  const load = useCallback(async () => {
+    const plans = await client.studentWorkoutPlans(studentId);
+    const ids = [...new Set(plans.flatMap(plan => plan.exercises.map(item => item.exercise_id)))];
+    const names = await Promise.all(ids.map(async id => {
+      try {
+        return [id, (await workouts.getExercise(id)).name] as const;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return [id, 'Упражнение недоступно'] as const;
+        throw error;
+      }
+    }));
+    return { plans, names: Object.fromEntries(names) };
+  }, [client, studentId, workouts]);
   return useResource(load);
 }
 

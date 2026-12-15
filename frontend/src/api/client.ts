@@ -12,6 +12,7 @@ export class ApiError extends Error {
     public readonly status: number | null,
     message: string,
     public readonly fields: Record<string, string> = {},
+    public readonly conflict?: 'recorded-results',
   ) {
     super(message);
     this.name = 'ApiError';
@@ -51,7 +52,10 @@ function httpError(status: number, payload: unknown) {
       }
     }
   }
-  return new ApiError(status, errors[status] ?? 'Сервер не смог обработать запрос.', fields);
+  const recordedResults = status === 409 && payload && typeof payload === 'object' && 'detail' in payload &&
+    (payload.detail === 'Assignment has recorded results' || payload.detail === 'Workout exercise has recorded results');
+  return new ApiError(status, errors[status] ?? 'Сервер не смог обработать запрос.', fields,
+    recordedResults ? 'recorded-results' : undefined);
 }
 
 function parseTokens(value: unknown): TokenResponse {
