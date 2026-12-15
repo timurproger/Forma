@@ -1,6 +1,28 @@
-# Forma Workout
+# FORMA
 
-Forma Workout — приложение для планирования и учёта тренировок. Frontend на Expo, React Native и TypeScript работает с API на FastAPI. Backend использует PostgreSQL, асинхронный SQLAlchemy и Alembic.
+FORMA — приложение для планирования и учёта тренировок. Пользователи ведут календарь и историю результатов, а тренеры составляют планы и назначают тренировки ученикам.
+
+**[Открыть FORMA ↗](https://forma.oryvanta.xyz)**
+
+## Скриншоты
+
+Экраны сняты в Expo Web с локальным FastAPI и демонстрационными данными.
+
+**Главная страница** — прогресс недели, ближайшая тренировка и последние результаты.
+
+![Главная страница FORMA с прогрессом недели и списком тренировок](docs/screenshots/01-home.png)
+
+| Календарь тренировок | Библиотека тренировок |
+| --- | --- |
+| ![Календарь с выбранной датой и запланированной тренировкой](docs/screenshots/02-calendar.png) | ![Список шаблонов в разделе «Мои тренировки»](docs/screenshots/03-workouts.png) |
+
+| Планирование тренировки | Интерфейс тренера |
+| --- | --- |
+| ![Выбор шаблона, даты и времени тренировки](docs/screenshots/04-workout-planning.png) | ![Список подключённых учеников и приглашений](docs/screenshots/05-coach.png) |
+
+**План ученика глазами тренера** — упражнения и плановые подходы.
+
+![Профиль ученика с запланированными тренировками](docs/screenshots/06-student-plan.png)
 
 ## Основные возможности
 
@@ -10,6 +32,14 @@ Forma Workout — приложение для планирования и учё
 - Назначение тренировок связанным ученикам. Тренер может просматривать их планы и редактировать собственные назначения в статусе `planned`.
 - Запись фактических подходов отдельно от плана, завершение тренировок и просмотр истории.
 - Разграничение прав тренера и ученика. Фактические результаты и история доступны владельцу тренировки.
+
+## Архитектура и технологический стек
+
+| Слой | Технологии и задачи |
+| --- | --- |
+| Backend | Python и FastAPI предоставляют REST API. Асинхронный SQLAlchemy работает с PostgreSQL 15, Alembic управляет схемой базы данных. Backend проверяет права доступа к тренировкам и результатам. |
+| Frontend | React Native, Expo, Expo Router и TypeScript. Web, iOS и Android используют общее дерево экранов. Клиент обращается к FastAPI через префикс `/api`. |
+| Инфраструктура | Docker Compose запускает PostgreSQL, миграции, FastAPI и Web. Nginx отдаёт экспорт Expo и проксирует API. GitHub Actions содержит workflow развёртывания по SSH. |
 
 ## Планы развития
 
@@ -24,7 +54,9 @@ Forma Workout — приложение для планирования и учё
 
 Backend разработан самостоятельно на Python и FastAPI. При разработке frontend использовались инструменты ИИ.
 
-## Локальный запуск API
+## Локальный запуск
+
+### Backend
 
 Нужны Python 3.11+ и отдельная локальная база PostgreSQL 15. Выполняйте команды из корня репозитория.
 
@@ -36,14 +68,25 @@ cp .env.example backend/.env
 python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
 ```
 
-Укажите в `backend/.env` пароль PostgreSQL в `DB_PASS` и сгенерированный ключ в `JWT_SECRET_KEY`. Проверьте адрес и порт БД. Для локального Swagger укажите `DEBUG=true` и запускайте API на loopback-адресе. Если переменная окружения `PUBLIC_URL` задана, её адрес также должен быть локальным. Для запуска сервиса `db` из Compose передайте `--env-file backend/.env`.
+Укажите в `backend/.env` пароль PostgreSQL в `DB_PASS` и сгенерированный ключ в `JWT_SECRET_KEY`. Проверьте адрес и порт БД. Если используете PostgreSQL из Docker Compose, запустите её командой `docker compose --env-file backend/.env up -d --wait db`. Для запуска FastAPI с хоста используются `DB_HOST=127.0.0.1` и `DB_PORT=5434`, если порт базы совпадает с настройкой Compose.
 
 ```bash
-alembic -c backend/alembic.ini upgrade head
-uvicorn backend.main:app --reload
+python -m alembic -c backend/alembic.ini upgrade head
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Проверка процесса доступна по `GET /health`, описание API — по `/openapi.json`. Для запросов с другого origin задайте `CORS_ORIGINS` как JSON-список разрешённых адресов.
+На локальном API проверка процесса доступна по `GET /health`, Swagger — по `/docs`, схема — по `/openapi.json`. Для запросов с другого origin задайте `CORS_ORIGINS` как JSON-список разрешённых адресов.
+
+### Frontend
+
+Нужен Node.js 22.13+ из ветки 22.x или более новая поддерживаемая LTS-версия. Запустите команды из корня репозитория.
+
+```bash
+npm --prefix frontend ci
+EXPO_PUBLIC_API_URL=http://127.0.0.1:8000 npm --prefix frontend run web -- --port 3000
+```
+
+Откройте `http://localhost:3000`. Указывайте в `EXPO_PUBLIC_API_URL` только адрес FastAPI, без `/api`. Для Web разрешите адрес frontend в `CORS_ORIGINS` backend. Команды для симуляторов описаны в [руководстве по frontend](docs/FRONTEND_DEVELOPMENT.md).
 
 ## Тесты
 
@@ -52,4 +95,10 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-Тесты Auth/Users подменяют подключение к PostgreSQL изолированной временной SQLite-базой.
+Часть тестов, включая Auth/Users, использует изолированную временную SQLite-базу. Для полного прогона укажите `FORMA_TEST_DATABASE_URL` для отдельной локальной PostgreSQL 15 с базой `forma_test`. Без этой переменной PostgreSQL-тесты пропускаются. Подробнее в [инструкции по интеграционным тестам](docs/INTEGRATION_TESTING.md).
+
+```bash
+npm --prefix frontend run typecheck
+npm --prefix frontend test
+EXPO_PUBLIC_API_URL=http://127.0.0.1:8000 npm --prefix frontend run build:web
+```
