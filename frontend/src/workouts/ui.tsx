@@ -77,7 +77,7 @@ export function ConfirmAction({ label, question, onConfirm, disabled }: {
 }
 
 export function WorkoutForm({ initial, day, busy, onSave }: {
-  initial?: Workout; day?: string; busy: boolean; onSave: (draft: WorkoutDraft) => void;
+  initial?: WorkoutDraft; day?: string; busy: boolean; onSave: (draft: WorkoutDraft) => void;
 }) {
   const [date] = useState(() => initial ? new Date(initial.scheduled_at) : new Date());
   const [name, setName] = useState(initial?.name ?? '');

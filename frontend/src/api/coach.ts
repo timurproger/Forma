@@ -1,5 +1,6 @@
 import type { ApiClient } from './client';
 import type { UserProfile } from '../types/auth';
+import type { TrainerWorkoutPlan } from '../types/workout';
 
 export type PublicUser = Pick<UserProfile, 'id' | 'username' | 'role' | 'level'>;
 type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
@@ -47,6 +48,9 @@ export function coachApi(client: Pick<ApiClient, 'request'>) {
   return {
     trainers: () => client.request<TrainerConnection[]>('/users/me/trainers'),
     students,
+    studentWorkoutPlans: (studentId: string) => client.request<TrainerWorkoutPlan[]>(
+      `/trainer/students/${encodeURIComponent(studentId)}/workouts`,
+    ),
     outgoing,
     profile: async (username: string) =>
       publicFields(await client.request<PublicUser>(`/users/by-username/${encodeURIComponent(username)}`)),

@@ -1,30 +1,20 @@
-import { useLocalSearchParams } from 'expo-router';
-import { View } from 'react-native';
-import { workoutLibrary } from '../../../src/api/workoutPlanning';
-import { Button } from '../../../src/components/Button';
-import { Card } from '../../../src/components/Card';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Header } from '../../../src/components/Header';
 import { Screen } from '../../../src/components/Screen';
-import { Typography } from '../../../src/components/Typography';
-import { newWorkoutLink, templateDraftLink, workoutStyles } from '../../../src/workouts/ui';
+import { localDay } from '../../../src/workouts/data';
+import { WorkoutPlanner } from '../../../src/workouts/WorkoutPlanner';
 
 export default function PlanWorkoutScreen() {
   const { date } = useLocalSearchParams<{ date?: string }>();
+  const router = useRouter();
+  const day = typeof date === 'string' ? date : undefined;
   return (
     <Screen>
       <Header title="Добавить тренировку" />
-      <View style={workoutStyles.stack}>
-        <Card style={workoutStyles.fields}>
-          <Button href={{ pathname: '/workouts', params: { date } }} label="Выбрать готовую тренировку" />
-          <Button href={templateDraftLink(date)} label="Создать новую тренировку" />
-          <Typography variant="caption" tone="muted">{workoutLibrary.reason}</Typography>
-        </Card>
-        <Card style={workoutStyles.fields}>
-          <Button href={newWorkoutLink(date)} label="Создать разовую тренировку" variant="primary" />
-          <Typography variant="caption" tone="muted">Разовая тренировка появится в календаре на выбранную дату.</Typography>
-        </Card>
-        <View style={workoutStyles.row}><Button href="/calendar" label="К календарю" /></View>
-      </View>
+      <WorkoutPlanner key={day ?? 'today'} initialDay={day}
+        back={{ href: { pathname: '/calendar', params: { date: day } }, label: 'К календарю' }}
+        onCreated={workout =>
+          router.replace({ pathname: '/calendar', params: { date: localDay(new Date(workout.scheduled_at)) } })} />
     </Screen>
   );
 }

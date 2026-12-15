@@ -81,7 +81,7 @@ function WeeklyGoal({ weekly }: { weekly: number }) {
           {weekly > 0 && <Circle cx={center} cy={center} r={r} fill="none" stroke={colors.accent}
             strokeWidth={stroke} strokeDasharray={circumference}
             strokeDashoffset={circumference * (1 - Math.min(1, weekly / goal))}
-            rotation={-90} originX={center} originY={center} />}
+            transform={`rotate(-90 ${center} ${center})`} />}
         </Svg>
         <Typography style={compact ? styles.smallRingCount : styles.ringCount}>
           {weekly}<Typography tone="muted" style={styles.ringGoal}>/{goal}</Typography>

@@ -18,7 +18,7 @@ import { ResourceStatus, workoutStyles } from './ui';
 export function ExercisePicker({ add, selectDraft, close }: {
   close: () => void;
 } & (
-  | { add: (id: string, type: MeasurementType) => Promise<void>; selectDraft?: never }
+  | { add: (id: string, type: MeasurementType, exercise: Exercise) => Promise<void>; selectDraft?: never }
   | { add?: never; selectDraft: (entry: CatalogEntry) => void }
 )) {
   const { colors } = useTheme();
@@ -42,9 +42,9 @@ export function ExercisePicker({ add, selectDraft, close }: {
     setValidation(undefined);
   }
 
-  async function attach(id: string, type: MeasurementType) {
+  async function attach(exercise: Exercise) {
     if (!add) return;
-    await add(id, type);
+    await add(exercise.id, exercise.measurement_type, exercise);
     close();
   }
 
@@ -58,7 +58,7 @@ export function ExercisePicker({ add, selectDraft, close }: {
     void run(async () => {
       const result = await resolveExercise(api, payload);
       if (result.needsConfirmation) setDuplicate(result.exercise);
-      else await attach(result.exercise.id, result.exercise.measurement_type);
+      else await attach(result.exercise);
     });
   }
 
@@ -108,7 +108,7 @@ export function ExercisePicker({ add, selectDraft, close }: {
                   <>
                     <Typography>«{duplicate.name}» уже есть в каталоге · {duplicate.muscle_group} · {measurementLabels[duplicate.measurement_type]}</Typography>
                     <Button label="Использовать существующее" variant="primary" disabled={busy}
-                      onPress={() => void run(() => attach(duplicate.id, duplicate.measurement_type))} />
+                      onPress={() => void run(() => attach(duplicate))} />
                   </>
                 ) : <Button label="Создать" variant="primary" disabled={busy} onPress={submit} />}
                 <Button label="Закрыть форму" disabled={busy} onPress={() => changeDraft(undefined)} />
@@ -133,9 +133,9 @@ export function ExercisePicker({ add, selectDraft, close }: {
                       close();
                       return;
                     }
-                    if (id) return attach(id, measurement_type);
+                    if (id) return attach({ id, name, muscle_group, measurement_type });
                     const result = await resolveExercise(api, { name, muscle_group, measurement_type }, true);
-                    await attach(result.exercise.id, result.exercise.measurement_type);
+                    await attach(result.exercise);
                   })} />
               </View>
             ))}

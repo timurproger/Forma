@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 from backend.app.models import WorkoutExercise, PlannedExerciseSet, WorkoutTemplate, WorkoutTemplateExercise
 from backend.app.models.user import User, UserRole
 from backend.app.models.workout import Workout, WorkoutStatus
+from backend.app.repositories.exercise_set import ExerciseSetRepository
 from backend.app.repositories.trainer import TrainerRepository
 from backend.app.repositories.workout import WorkoutRepository
 from backend.app.schemas.workout import (
@@ -44,6 +45,29 @@ async def _workout_target(
             if target is not None and target.role == UserRole.STUDENT:
                 return target.id
     raise HTTPException(422, "Workout can only be assigned to a connected student")
+
+
+async def _workout_for_management(
+    session: AsyncSession, actor: User, workout_id: UUID
+) -> Workout:
+    workout = await WorkoutRepository.get_by_id(session, actor.id, workout_id, for_update=True)
+    if workout is not None:
+        return workout
+    if actor.role == UserRole.TRAINER:
+        workout = await WorkoutRepository.get_assignment_for_update(session, actor.id, workout_id)
+        if workout is not None:
+            repository = TrainerRepository(session)
+            connection = await repository.get_connection(actor.id, workout.user_id, for_update=True)
+            if connection is not None:
+                student = await repository.get_user(workout.user_id)
+                if student is not None and student.role == UserRole.STUDENT:
+                    return workout
+    raise HTTPException(404, "Workout not found")
+
+
+def _require_planned_assignment(workout: Workout) -> None:
+    if workout.status is not WorkoutStatus.PLANNED:
+        raise HTTPException(409, "Only planned assignments can be changed")
 
 
 class WorkoutService:
@@ -96,38 +120,40 @@ class WorkoutService:
     @staticmethod
     async def update(
         session: AsyncSession,
-        user_id: UUID,
+        actor: User,
         workout_id: UUID,
         data: WorkoutUpdate,
     ) -> Workout:
         changes = data.model_dump(exclude_unset=True)
-        workout = await WorkoutService.get_by_id(
-            session, user_id, workout_id, for_update=bool(changes)
-        )
-        if not changes:
-            return workout
-
-        if data.status is WorkoutStatus.COMPLETED:
-            raise HTTPException(409, "Use the complete endpoint")
-        if (
-            data.status is not None
-            and data.status != workout.status
-            and workout.status is not WorkoutStatus.PLANNED
-        ):
-            raise HTTPException(409, "Invalid workout status transition")
-
         async with write_transaction(session):
-            await WorkoutRepository.update(session, workout, changes)
+            workout = await _workout_for_management(session, actor, workout_id)
+            if workout.user_id != actor.id:
+                if changes.keys() - {"name", "scheduled_at"}:
+                    raise HTTPException(422, "Trainers can only change the name and scheduled date")
+                _require_planned_assignment(workout)
+            elif data.status is WorkoutStatus.COMPLETED:
+                raise HTTPException(409, "Use the complete endpoint")
+            elif (
+                data.status is not None
+                and data.status != workout.status
+                and workout.status is not WorkoutStatus.PLANNED
+            ):
+                raise HTTPException(409, "Invalid workout status transition")
+
+            if changes:
+                await WorkoutRepository.update(session, workout, changes)
         return workout
 
     @staticmethod
     async def delete(
-        session: AsyncSession, user_id: UUID, workout_id: UUID
+        session: AsyncSession, actor: User, workout_id: UUID
     ) -> None:
         async with write_transaction(session):
-            workout = await WorkoutService.get_by_id(
-                session, user_id, workout_id, for_update=True
-            )
+            workout = await _workout_for_management(session, actor, workout_id)
+            if workout.user_id != actor.id:
+                _require_planned_assignment(workout)
+                if await ExerciseSetRepository.has_results(session, workout.id):
+                    raise HTTPException(409, "Assignment has recorded results")
             await WorkoutRepository.delete(session, workout)
 
     @staticmethod
@@ -205,26 +231,6 @@ class WorkoutService:
                     template_exercise.sets,
                     key=lambda item: item.set_number,
                 ):
-                    # These constraints currently differ between
-                    # template sets and planned exercise sets.
-                    if (
-                        template_set.repetitions is not None
-                        and template_set.repetitions <= 0
-                    ):
-                        raise HTTPException(
-                            status_code=422,
-                            detail="Template contains invalid planned repetitions",
-                        )
-
-                    if (
-                        template_set.repetitions is None
-                        and template_set.duration_seconds is None
-                    ):
-                        raise HTTPException(
-                            status_code=422,
-                            detail="Template contains an empty planned set",
-                        )
-
                     workout_exercise.planned_sets.append(
                         PlannedExerciseSet(
                             set_number=template_set.set_number,

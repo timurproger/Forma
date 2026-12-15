@@ -1,4 +1,5 @@
 import { useViewportWidth } from '../../src/theme/useViewportWidth';
+import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Button } from '../../src/components/Button';
@@ -21,19 +22,23 @@ const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 export default function CalendarScreen() {
   const today = useLocalDate();
+  const { date } = useLocalSearchParams<{ date?: string }>();
+  const requested = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+    ? new Date(`${date}T12:00:00`) : undefined;
+  const selected = requested && localDay(requested) === date ? requested : today;
   return (
     <Screen>
       <Header title="Календарь" />
-      {today && <CalendarContent today={today} />}
+      {today && selected && <CalendarContent key={date ?? 'calendar'} today={today} initialDay={selected} />}
     </Screen>
   );
 }
 
-function CalendarContent({ today }: { today: Date }) {
+function CalendarContent({ today, initialDay }: { today: Date; initialDay: Date }) {
   const { colors } = useTheme();
   const width = useViewportWidth();
-  const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
-  const [selected, setSelected] = useState(today);
+  const [month, setMonth] = useState(() => new Date(initialDay.getFullYear(), initialDay.getMonth(), 1));
+  const [selected, setSelected] = useState(initialDay);
   const api = useWorkoutApi();
   const load = useCallback(() => api.list(monthFilters(month)), [api, month]);
   const { data, error, loading, reload } = useResource(load);

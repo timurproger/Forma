@@ -1,5 +1,6 @@
 
 import uuid
+from collections.abc import Sequence
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
@@ -12,7 +13,10 @@ from backend.app.models.trainer_invitation import (
     TrainerInvitation,
 )
 from backend.app.models.trainer_student import TrainerStudent
+from backend.app.models.workout import Workout
 from backend.app.repositories.trainer import TrainerRepository
+from backend.app.repositories.workout import WorkoutRepository
+from backend.app.schemas.trainer import TrainerWorkoutPlanFilters
 
 
 class TrainerService:
@@ -207,6 +211,22 @@ class TrainerService:
         self.require_role(trainer, UserRole.TRAINER)
 
         return await self.repository.list_students(trainer.id)
+
+    async def get_student_workout_plans(
+        self, trainer: User, student_id: uuid.UUID, filters: TrainerWorkoutPlanFilters
+    ) -> Sequence[Workout]:
+        self.require_role(trainer, UserRole.TRAINER)
+        connection = await self.repository.get_connection(trainer.id, student_id)
+        student = await self.repository.get_user(student_id) if connection is not None else None
+        if student is None or student.role != UserRole.STUDENT:
+            raise HTTPException(404, "Связь с учеником не найдена")
+
+        workouts = await WorkoutRepository.get_plans(
+            self.session, student_id, filters.date_from, filters.date_to
+        )
+        for workout in workouts:
+            workout.exercises.sort(key=lambda exercise: exercise.position)
+        return workouts
 
     async def remove_student(
             self,

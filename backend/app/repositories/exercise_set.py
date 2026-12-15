@@ -21,6 +21,19 @@ def sets_for_item(workout_id: UUID, item_id: UUID):
 
 class ExerciseSetRepository:
     @staticmethod
+    async def has_results(
+        session: AsyncSession, workout_id: UUID, item_id: UUID | None = None
+    ) -> bool:
+        statement = (
+            select(ExerciseSet.id)
+            .join(ExerciseSet.workout_exercise)
+            .where(WorkoutExercise.workout_id == workout_id)
+        )
+        if item_id is not None:
+            statement = statement.where(ExerciseSet.workout_exercise_id == item_id)
+        return bool(await session.scalar(select(statement.exists())))
+
+    @staticmethod
     async def get_by_id(
         session: AsyncSession, workout_id: UUID, item_id: UUID, set_id: UUID
     ) -> ExerciseSet | None:

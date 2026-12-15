@@ -2,7 +2,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.db.dependencies import get_session
@@ -12,6 +12,8 @@ from backend.app.schemas.trainer import (
     InvitationResponse,
     PublicUserResponse,
     TrainerStudentResponse,
+    TrainerWorkoutPlanFilters,
+    TrainerWorkoutPlanRead,
 )
 from backend.app.services.trainer import TrainerService
 from backend.app.core.dependencies import get_current_user
@@ -165,6 +167,19 @@ async def get_my_students(
         )
         for connection, student in connections
     ]
+
+@router.get(
+    "/trainer/students/{student_id}/workouts",
+    response_model=list[TrainerWorkoutPlanRead],
+)
+async def get_student_workout_plans(
+    student_id: uuid.UUID,
+    filters: Annotated[TrainerWorkoutPlanFilters, Query()],
+    current_user: CurrentUser,
+    service: ServiceDep,
+):
+    return await service.get_student_workout_plans(current_user, student_id, filters)
+
 
 @router.delete(
     "/trainer/students/{student_id}",
