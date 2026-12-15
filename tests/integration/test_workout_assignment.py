@@ -201,3 +201,51 @@ async def test_patch_rejects_changing_owner_or_creator(
     assert detail.json()["user_id"] == owner["id"]
     assert detail.json()["created_by_id"] == owner["id"]
     await assert_empty_workouts(client, other_headers)
+
+
+@pytest.mark.parametrize("assigned", [False, True], ids=["self", "trainer-assignment"])
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"repetitions": 0, "weight_kg": "12.50", "duration_seconds": None},
+        {"repetitions": None, "weight_kg": None, "duration_seconds": None},
+    ],
+    ids=["zero-repetitions", "empty-measurement"],
+)
+async def test_scheduling_preserves_incomplete_template_sets(
+    client, register_and_login, create_exercise, assigned, values
+):
+    student, student_headers = await register_and_login()
+    if assigned:
+        creator, creator_headers = await register_and_login("trainer")
+        await connect_student(client, creator_headers, student, student_headers)
+    else:
+        creator, creator_headers = student, student_headers
+
+    exercise = await create_exercise(creator_headers)
+    template = await client.post(
+        "/api/workout-templates/",
+        headers=creator_headers,
+        json={
+            "name": "Incomplete plan",
+            "exercises": [{"exercise_id": exercise["id"], "sets": [values]}],
+        },
+    )
+    assert template.status_code == 201, template.text
+    template_id = template.json()["id"]
+    payload = {"template_id": template_id, "scheduled_at": SCHEDULED_AT}
+    if assigned:
+        payload["user_id"] = student["id"]
+    created = await client.post(f"{WORKOUTS}from-template", headers=creator_headers, json=payload)
+    assert created.status_code == 201, created.text
+
+    detail = await client.get(f"{WORKOUTS}{created.json()['id']}/detail", headers=student_headers)
+    assert detail.status_code == 200, detail.text
+    workout = detail.json()
+    assert workout["user_id"] == student["id"]
+    assert workout["created_by_id"] == creator["id"]
+    assert workout["template_id"] == template_id
+    item, = workout["exercises"]
+    plan, = item["planned_sets"]
+    assert {field: plan[field] for field in values} == values
+    assert item["sets"] == []
