@@ -231,26 +231,6 @@ class WorkoutService:
                     template_exercise.sets,
                     key=lambda item: item.set_number,
                 ):
-                    # These constraints currently differ between
-                    # template sets and planned exercise sets.
-                    if (
-                        template_set.repetitions is not None
-                        and template_set.repetitions <= 0
-                    ):
-                        raise HTTPException(
-                            status_code=422,
-                            detail="Template contains invalid planned repetitions",
-                        )
-
-                    if (
-                        template_set.repetitions is None
-                        and template_set.duration_seconds is None
-                    ):
-                        raise HTTPException(
-                            status_code=422,
-                            detail="Template contains an empty planned set",
-                        )
-
                     workout_exercise.planned_sets.append(
                         PlannedExerciseSet(
                             set_number=template_set.set_number,
