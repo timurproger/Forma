@@ -108,10 +108,11 @@ def backend_environment(url: URL) -> dict[str, str]:
     }
 
 
-def migrate_test_database(raw: str) -> URL:
+def migrate_test_database(raw: str, *, create_if_missing: bool = True) -> URL:
     url = validated_url(raw)
 
-    asyncio.run(ensure_test_database(url))
+    if create_if_missing:
+        asyncio.run(ensure_test_database(url))
     asyncio.run(check_database(url))
 
     subprocess.run(

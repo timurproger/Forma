@@ -1,20 +1,12 @@
-
 services:
-  # ==========================================
-  # PostgreSQL 15
-  # ==========================================
   db:
     image: postgres:15
     container_name: forma_postgres
     restart: unless-stopped
     env_file:
       - ./backend/.env
-    environment:
-      POSTGRES_DB: ${DB_NAME:-forma}
-      POSTGRES_USER: ${DB_USER:-forma}
-      POSTGRES_PASSWORD: ${DB_PASS:?Set DB_PASS in backend/.env}
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
@@ -25,46 +17,43 @@ services:
       timeout: 5s
       retries: 10
 
-  # FastAPI Backend
   backend:
     build: ./backend
     container_name: forma_backend
     restart: unless-stopped
     env_file:
       - ./backend/.env
-    environment: &backend_database
-      DB_HOST: db
-      DB_PORT: "5432"
-      DB_NAME: ${DB_NAME:-forma}
-      DB_USER: ${DB_USER:-forma}
-      DB_PASS: ${DB_PASS:?Set DB_PASS in backend/.env}
     depends_on:
       migrate:
         condition: service_completed_successfully
     networks:
       - forma_network
     healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      test: [ "CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()" ]
       interval: 5s
       timeout: 5s
       retries: 12
 
-  # Alembic Migrations
   migrate:
     build: ./backend
     container_name: forma_migrate
-    command: ["python", "-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head"]
+    command:
+      - python
+      - -m
+      - alembic
+      - -c
+      - backend/alembic.ini
+      - upgrade
+      - head
     restart: "no"
     env_file:
       - ./backend/.env
-    environment: *backend_database
     depends_on:
       db:
         condition: service_healthy
     networks:
       - forma_network
 
-  # Expo Web via Nginx
   frontend:
     build:
       context: ./frontend
@@ -73,50 +62,22 @@ services:
     container_name: forma_frontend
     restart: unless-stopped
     ports:
-      - "8089:80"
+      - "127.0.0.1:8089:80"
     depends_on:
       backend:
         condition: service_healthy
     networks:
       - forma_network
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health" ]
       interval: 5s
       timeout: 5s
       retries: 12
 
-  # ==========================================
-  # Redis (future)
-  # ==========================================
-  # redis:
-  #   image: redis:7-alpine
-  #   container_name: forma_redis
-  #   restart: unless-stopped
-  #   volumes:
-  #     - redis_data:/data
-  #   networks:
-  #     - forma_network
-
-  # ==========================================
-  # Kafka (future)
-  # ==========================================
-  # kafka:
-  #   image: apache/kafka:3.9.1
-  #   container_name: forma_kafka
-  #   restart: unless-stopped
-  #   networks:
-  #     - forma_network
-  #   # Listener configuration will be added
-  #   # when Kafka is actually needed.
-
-  # ==========================================
-  # MongoDB (future AI data)
-  # ==========================================
-
 volumes:
   postgres_data:
-  # redis_data:
-  # mongo_data:
+    external: true
+    name: forma-workout_postgres_data
 
 networks:
   forma_network:
