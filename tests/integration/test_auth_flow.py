@@ -72,3 +72,46 @@ async def test_register_login_profile_and_refresh(client, database):
     )
     assert response.status_code == 200
     assert response.json() == profile | changes
+
+
+@pytest.mark.asyncio
+async def test_register_rejects_duplicate_username_with_different_email(
+    client, register_and_login
+):
+    existing, _ = await register_and_login()
+    payload = {
+        "username": existing["username"],
+        "email": f"{uuid4().hex}@example.com",
+        "password": "valid-integration-password",
+        "role": "student",
+        "level": "beginner",
+    }
+
+    response = await client.post(f"{BASE}/auth/register", json=payload)
+
+    assert response.status_code == 409, response.text
+    assert response.json() == {"detail": "Username already registered"}
+    assert (
+        await client.post(
+            f"{BASE}/auth/register",
+            json=payload | {"username": f"student-{uuid4().hex}"},
+        )
+    ).status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_update_profile_rejects_duplicate_username(client, register_and_login):
+    existing, _ = await register_and_login()
+    profile, headers = await register_and_login()
+
+    response = await client.patch(
+        f"{BASE}/users/me",
+        headers=headers,
+        json={"username": existing["username"], "level": "advanced"},
+    )
+
+    assert response.status_code == 409, response.text
+    assert response.json() == {"detail": "Username already registered"}
+    read = await client.get(f"{BASE}/users/me", headers=headers)
+    assert read.status_code == 200
+    assert read.json() == profile

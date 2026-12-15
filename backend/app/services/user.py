@@ -23,6 +23,19 @@ from backend.app.schemas.user import (
 password_hash = PasswordHash.recommended()
 
 
+def _is_duplicate_username(error: IntegrityError) -> bool:
+    original = error.orig
+    if getattr(original, "sqlstate", None) == "23505":
+        return (
+            getattr(original.__cause__, "constraint_name", None)
+            == "ix_users_username"
+        )
+    return (
+        getattr(original, "sqlite_errorname", None) == "SQLITE_CONSTRAINT_UNIQUE"
+        and str(original) == "UNIQUE constraint failed: users.username"
+    )
+
+
 class UserService:
     @staticmethod
     async def register(session: AsyncSession, data: UserCreate) -> User:
@@ -41,10 +54,12 @@ class UserService:
         try:
             await UserRepository.create(session, user)
             await session.commit()
-        except IntegrityError:
+        except IntegrityError as error:
             await session.rollback()
             if await UserRepository.get_by_email(session, email) is not None:
                 raise HTTPException(409, "Email already registered") from None
+            if _is_duplicate_username(error):
+                raise HTTPException(409, "Username already registered") from error
             raise
         except SQLAlchemyError:
             await session.rollback()
@@ -78,8 +93,10 @@ class UserService:
             changes = data.model_dump(exclude_unset=True)
             await UserRepository.update(session, user, changes)
             await session.commit()
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
             await session.rollback()
+            if isinstance(error, IntegrityError) and _is_duplicate_username(error):
+                raise HTTPException(409, "Username already registered") from error
             raise
         return user
 
