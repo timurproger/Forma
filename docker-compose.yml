@@ -25,61 +25,65 @@ services:
       timeout: 5s
       retries: 10
 
-  # ==========================================
   # FastAPI Backend
-  # ==========================================
-  # backend:
-  #   build:
-  #     context: ./backend
-  #     dockerfile: Dockerfile
-  #   container_name: forma_backend
-  #   restart: unless-stopped
-  #   env_file:
-  #     - ./backend/.env
-  #   depends_on:
-  #     db:
-  #       condition: service_healthy
-  #   ports:
-  #     - "127.0.0.1:8000:8000"
-  #   networks:
-  #     - forma_network
+  backend:
+    build: ./backend
+    container_name: forma_backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment: &backend_database
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-forma}
+      DB_USER: ${DB_USER:-forma}
+      DB_PASS: ${DB_PASS:?Set DB_PASS in backend/.env}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - forma_network
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
-  # ==========================================
   # Alembic Migrations
-  # ==========================================
-  # migrate:
-  #   build:
-  #     context: ./backend
-  #     dockerfile: Dockerfile
-  #   container_name: forma_migrate
-  #   command: ["alembic", "-c", "alembic.ini", "upgrade", "head"]
-  #   restart: "no"
-  #   env_file:
-  #     - ./backend/.env
-  #   depends_on:
-  #     db:
-  #       condition: service_healthy
-  #   networks:
-  #     - forma_network
+  migrate:
+    build: ./backend
+    container_name: forma_migrate
+    command: ["python", "-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head"]
+    restart: "no"
+    env_file:
+      - ./backend/.env
+    environment: *backend_database
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - forma_network
 
-  # ==========================================
-  # Frontend Nginx
-  # ==========================================
-  # frontend:
-  #   build:
-  #     context: ./frontend
-  #     dockerfile: Dockerfile
-  #   container_name: forma_frontend
-  #   restart: unless-stopped
-  #   env_file:
-  #     - ./frontend/.env
-  #   ports:
-  #     - "127.0.0.1:8089:80"
-  #   depends_on:
-  #     backend:
-  #       condition: service_healthy
-  #   networks:
-  #     - forma_network
+  # Expo Web via Nginx
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        EXPO_PUBLIC_API_URL: https://forma.oryvanta.xyz
+    container_name: forma_frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8089:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - forma_network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
   # ==========================================
   # Redis (future)
