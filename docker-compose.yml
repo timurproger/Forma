@@ -14,7 +14,7 @@ services:
       POSTGRES_USER: ${DB_USER:-forma}
       POSTGRES_PASSWORD: ${DB_PASS:?Set DB_PASS in backend/.env}
     ports:
-      - "127.0.0.1:5434:5432"
+      - "5434:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
@@ -73,7 +73,7 @@ services:
     container_name: forma_frontend
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8089:80"
+      - "8089:80"
     depends_on:
       backend:
         condition: service_healthy
@@ -112,15 +112,6 @@ services:
   # ==========================================
   # MongoDB (future AI data)
   # ==========================================
-  # mongo:
-  #   image: mongo:6
-  #   container_name: forma_mongo
-  #   restart: unless-stopped
-  #   # Add authentication before enabling.
-  #   volumes:
-  #     - mongo_data:/data/db
-  #   networks:
-  #     - forma_network
 
 volumes:
   postgres_data:
