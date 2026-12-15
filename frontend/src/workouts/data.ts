@@ -1,4 +1,4 @@
-import type { ExerciseSet, MeasurementType, SetDraft, Workout, WorkoutExercise, WorkoutStatus } from '../types/workout';
+import type { ExerciseSet, MeasurementType, SetDraft, Workout, WorkoutExercise, WorkoutSetRead, WorkoutStatus } from '../types/workout';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 const MAX_INTEGER = 2_147_483_647;
@@ -8,6 +8,18 @@ export const statusLabels: Record<WorkoutStatus, string> = {
 };
 export const measurementLabels: Record<MeasurementType, string> = { reps: 'Повторения', time: 'Время' };
 export const isEditable = (workout: Workout) => workout.status === 'planned';
+export const workoutDetailSection = (workout: Workout) =>
+  workout.status === 'completed' ? 'Записанные результаты' : 'Упражнения';
+
+export function setSummary(set: Pick<ExerciseSet, 'set_number' | 'weight_kg'> &
+  Partial<Pick<ExerciseSet, 'repetitions' | 'duration_seconds'>>) {
+  const values = [
+    set.repetitions != null && `${set.repetitions} повт.`,
+    set.duration_seconds != null && `${set.duration_seconds} сек.`,
+    set.weight_kg != null && `${set.weight_kg} кг`,
+  ].filter(Boolean);
+  return `${set.set_number}. ${values.join(' · ')}`;
+}
 export const localDay = (date: Date) => `${String(date.getFullYear()).padStart(4, '0')}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 export const localTime = (date: Date) => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 
@@ -51,7 +63,15 @@ export function completionSummary(workouts: Workout[], now: Date) {
   };
 }
 
-export function setMeasurementType(set: ExerciseSet, preferred: MeasurementType): MeasurementType {
+export function exerciseSetRows(plan: WorkoutSetRead[], facts: WorkoutSetRead[], draftNumbers: number[]) {
+  const planned = new Map(plan.map(set => [set.set_number, set]));
+  const recorded = new Map(facts.map(set => [set.set_number, set]));
+  return [...new Set([...planned.keys(), ...recorded.keys(), ...draftNumbers])]
+    .sort((a, b) => a - b)
+    .map(number => ({ number, plan: planned.get(number), fact: recorded.get(number) }));
+}
+
+export function setMeasurementType(set: WorkoutSetRead, preferred: MeasurementType): MeasurementType {
   if (set.repetitions != null && set.duration_seconds == null) return 'reps';
   if (set.duration_seconds != null && set.repetitions == null) return 'time';
   return preferred;

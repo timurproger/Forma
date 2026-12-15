@@ -22,8 +22,9 @@ function NavigationLinks({ vertical = false }: { vertical?: boolean }) {
   const pathname = usePathname();
   const { colors } = useTheme();
   const auth = useAuth();
-  const coach = auth.status === 'authenticated' && auth.user.role === 'trainer' ? 'Мои ученики' : 'Тренер';
-  const links = vertical ? [...items, { href: '/coach', label: coach, icon: 'settings' } as const] : items;
+  const trainer = auth.status === 'authenticated' && auth.user.role === 'trainer';
+  const coach = { href: '/coach', label: trainer ? (vertical ? 'Мои ученики' : 'Ученики') : 'Тренер', icon: 'coach' } as const;
+  const links = [...items, coach];
   return links.map(({ href, label, icon }) => {
     const selected = pathname === href
       || (href === '/workouts' && (pathname === '/workout' || pathname.startsWith('/workouts/')));

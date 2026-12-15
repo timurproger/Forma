@@ -1,10 +1,11 @@
 from collections.abc import Mapping, Sequence
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.exercise import Exercise
+from backend.app.models.planned_exercise_set import PlannedExerciseSet
 from backend.app.models.workout_exercise import WorkoutExercise
 
 
@@ -64,3 +65,12 @@ class WorkoutExerciseRepository:
     @staticmethod
     async def delete(session: AsyncSession, item: WorkoutExercise) -> None:
         await session.delete(item)
+
+    @staticmethod
+    async def replace_planned_sets(
+        session: AsyncSession, item_id: UUID, sets: Sequence[PlannedExerciseSet]
+    ) -> None:
+        await session.execute(
+            delete(PlannedExerciseSet).where(PlannedExerciseSet.workout_exercise_id == item_id)
+        )
+        session.add_all(sets)

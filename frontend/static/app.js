@@ -44,7 +44,7 @@ document.documentElement.dataset.theme=state.theme;
 function themeToggle(){return `<button class="btn theme-toggle" type="button" data-action="toggle-theme" aria-label="Переключить тему">${ico(state.theme==='light'?'moon':'sun',18)} <span>${state.theme==='light'?'Тёмная':'Светлая'} тема</span></button>`}
 function toggleTheme(){state.theme=state.theme==='light'?'dark':'light';storeSet('forma-theme',state.theme);document.documentElement.dataset.theme=state.theme;const modalOpen=!!(state.editProgram||state.editSession||state.sessionForm);if(modalOpen){document.querySelectorAll('.theme-toggle').forEach(el=>el.outerHTML=themeToggle())}else if(state.programs.length||state.sessions.length||document.querySelector('.layout'))render();else renderLogin()}
 const api=async(path,options={})=>{
-  const resp=await fetch('/api'+path,{headers:{'Content-Type':'application/json'},credentials:'same-origin',...options});
+  const resp=await fetch(buildApiUrl(location.origin,path),{headers:{'Content-Type':'application/json'},credentials:'same-origin',...options});
   if(!resp.ok){let error;try{error=(await resp.json()).detail}catch(_){error=`HTTP ${resp.status}`};throw new Error(typeof error==='string'?error:JSON.stringify(error))}
   return resp.json();
 };

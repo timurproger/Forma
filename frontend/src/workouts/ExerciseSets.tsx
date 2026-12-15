@@ -6,8 +6,8 @@ import { FormMessage } from '../components/FormMessage';
 import { Input } from '../components/Input';
 import { Typography } from '../components/Typography';
 import { useTheme } from '../theme/ThemeProvider';
-import type { ExerciseDetail, MeasurementType, SetDraft } from '../types/workout';
-import { setMeasurementType, setPayload } from './data';
+import type { ExerciseDetail, MeasurementType, SetDraft, WorkoutSetRead } from '../types/workout';
+import { exerciseSetRows, setMeasurementType, setPayload, setSummary } from './data';
 import { errorMessage } from './hooks';
 import { newSetDraft, readSetDrafts, starterSetDrafts, writeSetDrafts, type LocalSetDraft, type SetFields } from './setDraftStorage';
 import { ConfirmAction, workoutStyles } from './ui';
@@ -17,7 +17,7 @@ const setTypes = [
   { value: 'time', label: 'Время + вес' },
 ] as const;
 
-function SetForm({ initial, number, busy, save, change, close }: {
+export function SetForm({ initial, number, busy, save, change, close }: {
   initial: SetFields; number: number; busy: boolean;
   save: (payload: SetDraft) => Promise<boolean>; change?: (fields: SetFields) => void; close: () => void;
 }) {
@@ -93,8 +93,8 @@ export function ExerciseSets({ entry, editable, busy, initialDraftType, save, re
 
   const savedNumbers = new Set(entry.sets.map(set => set.set_number));
   const visibleDrafts = editable ? (drafts ?? []).filter(draft => !savedNumbers.has(draft.number)) : [];
-  const rows = [...entry.sets, ...visibleDrafts].sort((a, b) =>
-    ('id' in a ? a.set_number : a.number) - ('id' in b ? b.set_number : b.number));
+  const draftByNumber = new Map(visibleDrafts.map(draft => [draft.number, draft]));
+  const rows = exerciseSetRows(entry.planned_sets, entry.sets, visibleDrafts.map(draft => draft.number));
 
   function updateDrafts(next: LocalSetDraft[]) {
     setDrafts(next);
@@ -113,56 +113,73 @@ export function ExerciseSets({ entry, editable, busy, initialDraftType, save, re
       {rows.length === 0 && (!editable || drafts) &&
         <Typography variant="caption" tone="muted">Подходов пока нет.</Typography>}
       {editable && storageError && <FormMessage message="Не удалось сохранить черновики на устройстве." />}
-      {rows.map(row => {
-        if (!('id' in row)) {
-          const rest = visibleDrafts.filter(draft => draft.number !== row.number);
-          return (
-            <View key={`draft-${row.number}`} style={[workoutStyles.entry, { borderColor: colors.line }]}>
-              <Typography variant="caption">Подход №{row.number} · черновик</Typography>
-              <SetForm initial={row} number={row.number} busy={busy}
-                change={fields => updateDrafts([...rest, { ...fields, number: row.number }])}
+      {rows.map(({ number, plan, fact }) => {
+        const draft = draftByNumber.get(number);
+        const rest = visibleDrafts.filter(item => item.number !== number);
+        const setType = fact ? setMeasurementType(fact, type) : type;
+        return (
+          <View key={number} style={[workoutStyles.entry, { borderColor: colors.line }]}>
+            {plan ? (
+              <>
+                <Typography variant="caption">Подход №{number}</Typography>
+                <SetValues label="План" set={plan} />
+                {fact ? <SetValues label="Факт" set={fact} />
+                  : <Typography variant="caption" tone="muted">Факт: не заполнен</Typography>}
+              </>
+            ) : fact ? (
+              <Typography variant="caption">{setSummary(fact)}</Typography>
+            ) : <Typography variant="caption">Подход №{number} · черновик</Typography>}
+            {draft && (
+              <SetForm key={`draft-${number}`} initial={draft} number={number} busy={busy}
+                change={fields => updateDrafts([...rest, { ...fields, number }])}
                 close={() => updateDrafts(rest)} save={async payload => {
                   const saved = await save(payload);
                   if (saved) updateDrafts(rest);
                   return saved;
                 }} />
-            </View>
-          );
-        }
-        const setType = setMeasurementType(row, type);
-        return (
-          <View key={row.id} style={[workoutStyles.entry, { borderColor: colors.line }]}>
-            <Typography variant="caption">
-              {row.set_number}. {[
-                row.repetitions != null && `${row.repetitions} повт.`,
-                row.duration_seconds != null && `${row.duration_seconds} сек.`,
-                row.weight_kg != null && `${row.weight_kg} кг`,
-              ].filter(Boolean).join(' · ')}
-            </Typography>
-            {editable && editing === row.id ? (
-              <SetForm number={row.set_number} busy={busy} initial={{
-                type: setType,
-                measurement: (setType === 'reps' ? row.repetitions : row.duration_seconds)?.toString() ?? '',
-                weight: row.weight_kg ?? '',
-              }} save={payload => save(payload, row.id)} close={() => setEditing(undefined)} />
-            ) : editable && (
+            )}
+            {editable && plan && !fact && !draft && (
               <View style={workoutStyles.row}>
-                <Button label="Изменить подход" disabled={busy} onPress={() => setEditing(row.id)} />
-                <ConfirmAction label="Удалить подход" question={`Удалить подход №${row.set_number}?`}
+                <Button label="Записать факт" accessibilityLabel={`Записать факт для подхода №${number}`}
+                  disabled={busy || !drafts} onPress={() =>
+                    updateDrafts([...visibleDrafts, newSetDraft(number, setMeasurementType(plan, type))])} />
+              </View>
+            )}
+            {editable && fact && (editing === fact.id ? (
+              <SetForm key={fact.id} number={number} busy={busy} initial={{
+                type: setType,
+                measurement: (setType === 'reps' ? fact.repetitions : fact.duration_seconds)?.toString() ?? '',
+                weight: fact.weight_kg ?? '',
+              }} save={payload => save(payload, fact.id)} close={() => setEditing(undefined)} />
+            ) : (
+              <View style={workoutStyles.row}>
+                <Button label="Изменить подход" disabled={busy} onPress={() => setEditing(fact.id)} />
+                <ConfirmAction label="Удалить подход" question={`Удалить фактический подход №${number}?`}
                   disabled={busy} onConfirm={async () => {
-                    const removed = await remove(row.id);
-                    if (removed && drafts?.some(draft => draft.number === row.set_number)) updateDrafts(visibleDrafts);
+                    const removed = await remove(fact.id);
+                    if (removed && drafts?.some(item => item.number === number)) updateDrafts(visibleDrafts);
                     return removed;
                   }} />
               </View>
-            )}
+            ))}
           </View>
         );
       })}
       {editable && <Button label="Добавить подход" disabled={busy || !drafts} onPress={() => {
-        const lastNumber = rows.reduce((last, row) => Math.max(last, 'id' in row ? row.set_number : row.number), 0);
+        const lastNumber = rows.at(-1)?.number ?? 0;
         updateDrafts([...visibleDrafts, newSetDraft(lastNumber + 1, type)]);
       }} />}
     </View>
+  );
+}
+
+
+function SetValues({ label, set }: { label: string; set: WorkoutSetRead }) {
+  return (
+    <Typography variant="caption" tone={label === 'План' ? 'muted' : 'text'}>
+      {label}: {set.repetitions == null ? '—' : `${set.repetitions} повт.`}
+      {' · '}{set.weight_kg == null ? '—' : `${set.weight_kg} кг`}
+      {' · '}{set.duration_seconds == null ? '—' : `${set.duration_seconds} сек.`}
+    </Typography>
   );
 }

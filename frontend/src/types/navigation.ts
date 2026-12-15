@@ -1,1 +1,1 @@
-export type MainPath = '/' | '/workouts' | '/calendar' | '/profile';
+export type MainPath = '/' | '/workouts' | '/calendar' | '/profile' | '/coach';
