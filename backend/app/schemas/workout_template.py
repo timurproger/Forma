@@ -8,7 +8,7 @@ from pydantic import field_serializer
 
 
 class TemplateSetCreate(BaseModel):
-    repetitions: int | None = Field(default=None, ge=0)
+    repetitions: int | None = Field(default=None, ge=0, le=2_147_483_647)
     weight_kg: Decimal | None = Field(
         default=None,
         ge=0,

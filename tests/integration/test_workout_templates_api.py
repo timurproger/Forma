@@ -98,6 +98,32 @@ async def test_create_template(client, register_and_login):
     assert data["updated_at"]
 
 
+async def test_create_template_rejects_repetitions_outside_postgresql_range(
+    client, register_and_login
+):
+    _, headers = await create_account(register_and_login)
+    exercise = await create_exercise(client, headers)
+    payload = template_payload(exercise["id"])
+    planned_set = payload["exercises"][0]["sets"][0]
+    planned_set["repetitions"] = 2_147_483_648
+
+    response = await client.post(BASE, headers=headers, json=payload)
+
+    assert response.status_code == 422, response.text
+    assert any(
+        error["loc"] == ["body", "exercises", 0, "sets", 0, "repetitions"]
+        and error["type"] == "less_than_equal"
+        for error in response.json()["detail"]
+    )
+    stored = await client.get(BASE, headers=headers)
+    assert stored.status_code == 200
+    assert stored.json() == []
+
+    planned_set["repetitions"] = 2_147_483_647
+    created = await create_template(client, headers, payload)
+    assert created["exercises"][0]["sets"][0]["repetitions"] == 2_147_483_647
+
+
 async def test_template_persisted_in_database(
     client, register_and_login
 ):

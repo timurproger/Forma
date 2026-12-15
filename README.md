@@ -86,19 +86,62 @@ npm --prefix frontend ci
 EXPO_PUBLIC_API_URL=http://127.0.0.1:8000 npm --prefix frontend run web -- --port 3000
 ```
 
-Откройте `http://localhost:3000`. Указывайте в `EXPO_PUBLIC_API_URL` только адрес FastAPI, без `/api`. Для Web разрешите адрес frontend в `CORS_ORIGINS` backend. Команды для симуляторов описаны в [руководстве по frontend](docs/FRONTEND_DEVELOPMENT.md).
+Откройте `http://localhost:3000`. Указывайте в `EXPO_PUBLIC_API_URL` только адрес FastAPI, без `/api`. Для Web разрешите адрес frontend в `CORS_ORIGINS` backend. Команды для симуляторов описаны в [руководстве по frontend](docs/FRONTEND.md).
 
 ## Тесты
 
+### Установка зависимостей
+
+Активируйте виртуальное окружение проекта. Все Python-зависимости для разработки и тестов устанавливаются из `requirements-dev.txt`.
+
 ```bash
-pip install -r requirements-dev.txt
-pytest -q
+python -m pip install -r requirements-dev.txt
 ```
 
-Часть тестов, включая Auth/Users, использует изолированную временную SQLite-базу. Для полного прогона укажите `FORMA_TEST_DATABASE_URL` для отдельной локальной PostgreSQL 15 с базой `forma_test`. Без этой переменной PostgreSQL-тесты пропускаются. Подробнее в [инструкции по интеграционным тестам](docs/INTEGRATION_TESTING.md).
+### Тестовая PostgreSQL
+
+Для запуска E2E без переменных окружения один раз создайте отдельный контейнер PostgreSQL 15 на **локальном** Docker Engine или Docker Desktop.
+
+```bash
+docker run -d --name forma-e2e-postgres \
+  -p 127.0.0.1:55434:5432 \
+  -e POSTGRES_DB=forma_test -e POSTGRES_USER=forma_e2e \
+  -e POSTGRES_PASSWORD=forma_e2e \
+  -v forma_e2e_postgres:/var/lib/postgresql/data postgres:15
+docker exec forma-e2e-postgres pg_isready -U forma_e2e -d forma_test
+```
+
+Для повторного запуска остановленного контейнера используйте `docker start forma-e2e-postgres`. Если уже есть отдельная локальная база `forma_test` на другом порту или с другими тестовыми учётными данными, укажите её через `FORMA_TEST_DATABASE_URL`. Принимаются только `postgresql+asyncpg`, адрес `127.0.0.1` или `::1`, явный порт и имя базы `forma_test`.
+
+### Backend pytest
+
+Для полного backend-набора с контейнером из примера выполните:
+
+```bash
+export FORMA_TEST_DATABASE_URL=postgresql+asyncpg://forma_e2e:forma_e2e@127.0.0.1:55434/forma_test
+python -m pytest tests/unit tests/integration -q
+```
+
+Часть тестов использует изолированную временную SQLite-базу. Интеграционные тесты на PostgreSQL по-прежнему требуют `FORMA_TEST_DATABASE_URL` и пропускаются без неё. Подробнее в [инструкции по интеграционным тестам](docs/INTEGRATION_TESTING.md).
+
+Результаты по каждому HTTP-методу приведены в [таблице функционального покрытия API](docs/API.md).
 
 ```bash
 npm --prefix frontend run typecheck
 npm --prefix frontend test
 EXPO_PUBLIC_API_URL=http://127.0.0.1:8000 npm --prefix frontend run build:web
 ```
+
+### Сквозной тест в браузере
+
+Тест Playwright собирает Expo Web, запускает локальный FastAPI и проверяет в Chromium вход, создание тренировки, запись подхода и повторное открытие сохранённых данных. E2E использует уже созданную `forma_test`, проверяет имя и версию PostgreSQL перед миграциями и оставляет демонстрационные записи в этой базе. Без `FORMA_TEST_DATABASE_URL` он подключается к тестовому контейнеру из примера.
+
+```bash
+npm --prefix frontend ci
+python -m playwright install chromium
+python -m pytest tests/e2e/test_workout_web.py -q
+```
+
+На Linux при отсутствии системных библиотек используйте `python -m playwright install --with-deps chromium`. Для уже установленного Chromium или Chrome можно задать `PLAYWRIGHT_CHROMIUM_EXECUTABLE` с путём к исполняемому файлу.
+
+В PyCharm выберите интерпретатор проекта с установленными зависимостями и **pytest** в качестве тестового раннера. Откройте `tests/e2e/test_workout_web.py` и нажмите **Run** рядом с тестом. Если Chromium установлен, Node.js доступен и тестовый контейнер запущен с настройками из README, дополнительные параметры запуска не нужны. Для базы с другими настройками добавьте `FORMA_TEST_DATABASE_URL` в конфигурацию запуска.
